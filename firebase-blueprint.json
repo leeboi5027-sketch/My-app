@@ -1,0 +1,157 @@
+{
+  "entities": {
+    "HunterCloudProfile": {
+      "title": "HunterCloudProfile",
+      "description": "Authenticated user's RPG progression, stats, steps summary, and customizable anime hero appearance.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "hunterName": { "type": "string", "description": "Display name of the Hunter (1..30 chars)." },
+        "level": { "type": "integer", "description": "Current RPG level (>= 1)." },
+        "currentXp": { "type": "integer", "description": "Current XP toward next level." },
+        "totalXp": { "type": "integer", "description": "Lifetime accumulated XP." },
+        "weeklyXp": { "type": "integer", "description": "Weekly accumulated XP." },
+        "coins": { "type": "integer", "description": "In-app earned free coins." },
+        "streakDays": { "type": "integer", "description": "Current daily quest clear streak." },
+        "strength": { "type": "integer" },
+        "agility": { "type": "integer" },
+        "vitality": { "type": "integer" },
+        "endurance": { "type": "integer" },
+        "perception": { "type": "integer" },
+        "availableStatPoints": { "type": "integer" },
+        "equippedTitle": { "type": "string" },
+        "unlockedTitlesCsv": { "type": "string" },
+        "weeklyGoalDays": { "type": "integer" },
+        "todaySteps": { "type": "integer" },
+        "weeklySteps": { "type": "integer" },
+        "characterClass": { "type": "string" },
+        "auraKey": { "type": "string" },
+        "hairStyle": { "type": "string" },
+        "hairColorKey": { "type": "string" },
+        "skinToneKey": { "type": "string" },
+        "weaponKey": { "type": "string" },
+        "unlockedGearCsv": { "type": "string" },
+        "hasChosenHero": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId", "hunterName", "level", "currentXp", "totalXp", "weeklyXp", "coins", "streakDays",
+        "strength", "agility", "vitality", "endurance", "perception", "availableStatPoints",
+        "equippedTitle", "unlockedTitlesCsv", "weeklyGoalDays", "todaySteps", "weeklySteps",
+        "characterClass", "auraKey", "hairStyle", "hairColorKey", "skinToneKey", "weaponKey",
+        "unlockedGearCsv", "hasChosenHero", "createdAt", "updatedAt"
+      ]
+    },
+    "PublicHunterCard": {
+      "title": "PublicHunterCard",
+      "description": "PII-free public Hunter duel card keyed by UID for live rival/wife stat syncing.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "hunterName": { "type": "string" },
+        "level": { "type": "integer" },
+        "rank": { "type": "string" },
+        "weeklyXp": { "type": "integer" },
+        "totalXp": { "type": "integer" },
+        "streakDays": { "type": "integer" },
+        "weeklyWorkouts": { "type": "integer" },
+        "todaySteps": { "type": "integer" },
+        "characterClass": { "type": "string" },
+        "auraKey": { "type": "string" },
+        "hairStyle": { "type": "string" },
+        "hairColorKey": { "type": "string" },
+        "skinToneKey": { "type": "string" },
+        "weaponKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "hunterName", "level", "rank", "weeklyXp", "totalXp", "streakDays",
+        "weeklyWorkouts", "todaySteps", "characterClass", "auraKey", "hairStyle",
+        "hairColorKey", "skinToneKey", "weaponKey", "createdAt", "updatedAt"
+      ]
+    },
+    "CloudWorkoutLog": {
+      "title": "CloudWorkoutLog",
+      "description": "User-scoped workout log synced to Firestore.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "exerciseName": { "type": "string" },
+        "category": { "type": "string" },
+        "sets": { "type": "integer" },
+        "reps": { "type": "integer" },
+        "weightLbs": { "type": "integer" },
+        "durationMinutes": { "type": "integer" },
+        "notes": { "type": "string" },
+        "xpEarned": { "type": "integer" },
+        "coinsEarned": { "type": "integer" },
+        "statType": { "type": "string" },
+        "statGain": { "type": "integer" },
+        "dateKey": { "type": "string" },
+        "weekKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "exerciseName", "category", "sets", "reps", "weightLbs", "durationMinutes",
+        "notes", "xpEarned", "coinsEarned", "statType", "statGain", "dateKey", "weekKey",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "CloudRival": {
+      "title": "CloudRival",
+      "description": "User-scoped rival/partner duel record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "relationshipTag": { "type": "string" },
+        "hunterCode": { "type": "string" },
+        "rivalUid": { "type": "string" },
+        "level": { "type": "integer" },
+        "rank": { "type": "string" },
+        "weeklyXp": { "type": "integer" },
+        "totalXp": { "type": "integer" },
+        "streakDays": { "type": "integer" },
+        "weeklyWorkouts": { "type": "integer" },
+        "questsCompleted": { "type": "integer" },
+        "challengeGoalXp": { "type": "integer" },
+        "pinned": { "type": "boolean" },
+        "characterClass": { "type": "string" },
+        "auraKey": { "type": "string" },
+        "hairStyle": { "type": "string" },
+        "hairColorKey": { "type": "string" },
+        "skinToneKey": { "type": "string" },
+        "weaponKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "name", "relationshipTag", "hunterCode", "rivalUid", "level", "rank",
+        "weeklyXp", "totalXp", "streakDays", "weeklyWorkouts", "questsCompleted",
+        "challengeGoalXp", "pinned", "characterClass", "auraKey", "hairStyle",
+        "hairColorKey", "skinToneKey", "weaponKey", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/HunterCloudProfile" },
+      "description": "Owner-only RPG Hunter profile and customization state."
+    },
+    "/hunter_cards/{cardUserId}": {
+      "schema": { "$ref": "#/entities/PublicHunterCard" },
+      "description": "PII-free public duel card readable by exact UID only (no list scraping)."
+    },
+    "/users/{userId}/workouts/{workoutId}": {
+      "schema": { "$ref": "#/entities/CloudWorkoutLog" },
+      "description": "Owner-only workout logs."
+    },
+    "/users/{userId}/rivals/{rivalId}": {
+      "schema": { "$ref": "#/entities/CloudRival" },
+      "description": "Owner-only saved rivals and 1v1 duel targets."
+    }
+  }
+}

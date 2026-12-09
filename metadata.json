@@ -1,0 +1,6 @@
+{
+  "name": "SoloFit",
+  "description": "Solo Leveling-inspired weekly workout tracker with daily morning fitness quests, XP and stat leveling, coins, and AI workout music generation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

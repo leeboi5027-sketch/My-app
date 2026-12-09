@@ -1,0 +1,291 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isNonNegInt(val, maxVal) {
+      return val is int && val >= 0 && val <= maxVal;
+    }
+
+    function isPosInt(val, minVal, maxVal) {
+      return val is int && val >= minVal && val <= maxVal;
+    }
+
+    function isValidShortStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidHunterProfile(data) {
+      return data.keys().hasAll([
+          'userId', 'hunterName', 'level', 'currentXp', 'totalXp', 'weeklyXp', 'coins',
+          'streakDays', 'strength', 'agility', 'vitality', 'endurance', 'perception',
+          'availableStatPoints', 'equippedTitle', 'unlockedTitlesCsv', 'weeklyGoalDays',
+          'todaySteps', 'weeklySteps', 'characterClass', 'auraKey', 'hairStyle',
+          'hairColorKey', 'skinToneKey', 'weaponKey', 'unlockedGearCsv', 'hasChosenHero',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'hunterName', 'level', 'currentXp', 'totalXp', 'weeklyXp', 'coins',
+          'streakDays', 'strength', 'agility', 'vitality', 'endurance', 'perception',
+          'availableStatPoints', 'equippedTitle', 'unlockedTitlesCsv', 'weeklyGoalDays',
+          'todaySteps', 'weeklySteps', 'characterClass', 'auraKey', 'hairStyle',
+          'hairColorKey', 'skinToneKey', 'weaponKey', 'unlockedGearCsv', 'hasChosenHero',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.userId is string && data.userId == request.auth.uid &&
+        isValidShortStr(data.hunterName, 1, 30) &&
+        isPosInt(data.level, 1, 999) &&
+        isNonNegInt(data.currentXp, 10000000) &&
+        isNonNegInt(data.totalXp, 100000000) &&
+        isNonNegInt(data.weeklyXp, 10000000) &&
+        isNonNegInt(data.coins, 10000000) &&
+        isNonNegInt(data.streakDays, 10000) &&
+        isPosInt(data.strength, 1, 9999) &&
+        isPosInt(data.agility, 1, 9999) &&
+        isPosInt(data.vitality, 1, 9999) &&
+        isPosInt(data.endurance, 1, 9999) &&
+        isPosInt(data.perception, 1, 9999) &&
+        isNonNegInt(data.availableStatPoints, 9999) &&
+        isValidShortStr(data.equippedTitle, 1, 60) &&
+        isValidShortStr(data.unlockedTitlesCsv, 0, 1000) &&
+        isPosInt(data.weeklyGoalDays, 1, 7) &&
+        isNonNegInt(data.todaySteps, 500000) &&
+        isNonNegInt(data.weeklySteps, 3500000) &&
+        isValidShortStr(data.characterClass, 1, 40) &&
+        isValidShortStr(data.auraKey, 1, 40) &&
+        isValidShortStr(data.hairStyle, 1, 40) &&
+        isValidShortStr(data.hairColorKey, 1, 40) &&
+        isValidShortStr(data.skinToneKey, 1, 40) &&
+        isValidShortStr(data.weaponKey, 1, 40) &&
+        isValidShortStr(data.unlockedGearCsv, 0, 1000) &&
+        data.hasChosenHero is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidHunterCard(data) {
+      return data.keys().hasAll([
+          'userId', 'hunterName', 'level', 'rank', 'weeklyXp', 'totalXp', 'streakDays',
+          'weeklyWorkouts', 'todaySteps', 'characterClass', 'auraKey', 'hairStyle',
+          'hairColorKey', 'skinToneKey', 'weaponKey', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'hunterName', 'level', 'rank', 'weeklyXp', 'totalXp', 'streakDays',
+          'weeklyWorkouts', 'todaySteps', 'characterClass', 'auraKey', 'hairStyle',
+          'hairColorKey', 'skinToneKey', 'weaponKey', 'createdAt', 'updatedAt'
+        ]) &&
+        data.userId is string && data.userId == request.auth.uid &&
+        isValidShortStr(data.hunterName, 1, 30) &&
+        isPosInt(data.level, 1, 999) &&
+        isValidShortStr(data.rank, 1, 20) &&
+        isNonNegInt(data.weeklyXp, 10000000) &&
+        isNonNegInt(data.totalXp, 100000000) &&
+        isNonNegInt(data.streakDays, 10000) &&
+        isNonNegInt(data.weeklyWorkouts, 1000) &&
+        isNonNegInt(data.todaySteps, 500000) &&
+        isValidShortStr(data.characterClass, 1, 40) &&
+        isValidShortStr(data.auraKey, 1, 40) &&
+        isValidShortStr(data.hairStyle, 1, 40) &&
+        isValidShortStr(data.hairColorKey, 1, 40) &&
+        isValidShortStr(data.skinToneKey, 1, 40) &&
+        isValidShortStr(data.weaponKey, 1, 40) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWorkoutLog(data) {
+      return data.keys().hasAll([
+          'userId', 'exerciseName', 'category', 'sets', 'reps', 'weightLbs',
+          'durationMinutes', 'notes', 'xpEarned', 'coinsEarned', 'statType',
+          'statGain', 'dateKey', 'weekKey', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'exerciseName', 'category', 'sets', 'reps', 'weightLbs',
+          'durationMinutes', 'notes', 'xpEarned', 'coinsEarned', 'statType',
+          'statGain', 'dateKey', 'weekKey', 'createdAt', 'updatedAt'
+        ]) &&
+        data.userId is string && data.userId == request.auth.uid &&
+        isValidShortStr(data.exerciseName, 1, 100) &&
+        isValidShortStr(data.category, 1, 60) &&
+        isPosInt(data.sets, 1, 100) &&
+        isPosInt(data.reps, 1, 1000) &&
+        isNonNegInt(data.weightLbs, 5000) &&
+        isPosInt(data.durationMinutes, 1, 600) &&
+        isValidShortStr(data.notes, 0, 500) &&
+        isNonNegInt(data.xpEarned, 10000) &&
+        isNonNegInt(data.coinsEarned, 10000) &&
+        isValidShortStr(data.statType, 1, 10) &&
+        isNonNegInt(data.statGain, 100) &&
+        isValidShortStr(data.dateKey, 4, 20) &&
+        isValidShortStr(data.weekKey, 4, 20) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRival(data) {
+      return data.keys().hasAll([
+          'userId', 'name', 'relationshipTag', 'hunterCode', 'rivalUid', 'level', 'rank',
+          'weeklyXp', 'totalXp', 'streakDays', 'weeklyWorkouts', 'questsCompleted',
+          'challengeGoalXp', 'pinned', 'characterClass', 'auraKey', 'hairStyle',
+          'hairColorKey', 'skinToneKey', 'weaponKey', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'name', 'relationshipTag', 'hunterCode', 'rivalUid', 'level', 'rank',
+          'weeklyXp', 'totalXp', 'streakDays', 'weeklyWorkouts', 'questsCompleted',
+          'challengeGoalXp', 'pinned', 'characterClass', 'auraKey', 'hairStyle',
+          'hairColorKey', 'skinToneKey', 'weaponKey', 'createdAt', 'updatedAt'
+        ]) &&
+        data.userId is string && data.userId == request.auth.uid &&
+        isValidShortStr(data.name, 1, 30) &&
+        isValidShortStr(data.relationshipTag, 1, 40) &&
+        isValidShortStr(data.hunterCode, 0, 1200) &&
+        isValidShortStr(data.rivalUid, 0, 128) &&
+        isPosInt(data.level, 1, 999) &&
+        isValidShortStr(data.rank, 1, 20) &&
+        isNonNegInt(data.weeklyXp, 10000000) &&
+        isNonNegInt(data.totalXp, 100000000) &&
+        isNonNegInt(data.streakDays, 10000) &&
+        isNonNegInt(data.weeklyWorkouts, 1000) &&
+        isNonNegInt(data.questsCompleted, 1000) &&
+        isPosInt(data.challengeGoalXp, 100, 100000) &&
+        data.pinned is bool &&
+        isValidShortStr(data.characterClass, 1, 40) &&
+        isValidShortStr(data.auraKey, 1, 40) &&
+        isValidShortStr(data.hairStyle, 1, 40) &&
+        isValidShortStr(data.hairColorKey, 1, 40) &&
+        isValidShortStr(data.skinToneKey, 1, 40) &&
+        isValidShortStr(data.weaponKey, 1, 40) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // Private owner-only Hunter RPG profile
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidHunterProfile(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidHunterProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'hunterName', 'level', 'currentXp', 'totalXp', 'weeklyXp', 'coins',
+          'streakDays', 'strength', 'agility', 'vitality', 'endurance', 'perception',
+          'availableStatPoints', 'equippedTitle', 'unlockedTitlesCsv', 'weeklyGoalDays',
+          'todaySteps', 'weeklySteps', 'characterClass', 'auraKey', 'hairStyle',
+          'hairColorKey', 'skinToneKey', 'weaponKey', 'unlockedGearCsv', 'hasChosenHero',
+          'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+      match /workouts/{workoutId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(workoutId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(workoutId) &&
+          request.auth.uid == userId &&
+          isValidWorkoutLog(incoming());
+
+        allow update: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(workoutId) &&
+          request.auth.uid == userId &&
+          isValidWorkoutLog(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'exerciseName', 'category', 'sets', 'reps', 'weightLbs',
+            'durationMinutes', 'notes', 'updatedAt'
+          ]);
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(workoutId) && request.auth.uid == userId;
+      }
+
+      match /rivals/{rivalId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(rivalId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(rivalId) &&
+          request.auth.uid == userId &&
+          isValidRival(incoming());
+
+        allow update: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(rivalId) &&
+          request.auth.uid == userId &&
+          isValidRival(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'relationshipTag', 'hunterCode', 'rivalUid', 'level', 'rank',
+            'weeklyXp', 'totalXp', 'streakDays', 'weeklyWorkouts', 'questsCompleted',
+            'challengeGoalXp', 'pinned', 'characterClass', 'auraKey', 'hairStyle',
+            'hairColorKey', 'skinToneKey', 'weaponKey', 'updatedAt'
+          ]);
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(rivalId) && request.auth.uid == userId;
+      }
+    }
+
+    // PII-free public duel card readable ONLY by exact document UID (blocks scraping/listing)
+    match /hunter_cards/{cardUserId} {
+      allow get: if isSignedIn() && isValidId(cardUserId);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidId(cardUserId) &&
+        request.auth.uid == cardUserId &&
+        isValidHunterCard(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(cardUserId) &&
+        request.auth.uid == cardUserId &&
+        isValidHunterCard(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'hunterName', 'level', 'rank', 'weeklyXp', 'totalXp', 'streakDays',
+          'weeklyWorkouts', 'todaySteps', 'characterClass', 'auraKey', 'hairStyle',
+          'hairColorKey', 'skinToneKey', 'weaponKey', 'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn() && isValidId(cardUserId) && request.auth.uid == cardUserId;
+    }
+  }
+}
