@@ -1,10 +1,6 @@
 package com.example.ui.screens
 
-import android.appwidget.AppWidgetManager
-import android.content.ComponentName
 import android.content.Intent
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -13,40 +9,37 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.FitnessCenter
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MonetizationOn
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Style
-import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material.icons.filled.Verified
-import androidx.compose.material.icons.filled.Watch
-import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -77,17 +70,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.health.connect.client.PermissionController
 import com.example.R
-import com.example.data.health.HealthConnectAvailability
-import com.example.data.local.DailyQuestEntity
 import com.example.data.local.HunterProfileEntity
 import com.example.data.quest.QuestGenerator
 import com.example.ui.components.AnimeHunterAvatar
 import com.example.ui.components.CharacterCustomizerDialog
 import com.example.ui.components.CurrencyAndStreakChips
-import com.example.ui.components.HealthSetupGuideDialog
 import com.example.ui.components.RankBadge
 import com.example.ui.components.SystemCard
 import com.example.ui.components.XpProgressBar
@@ -99,33 +89,21 @@ import com.example.ui.theme.ObsidianBg
 import com.example.ui.theme.SlateSurface
 import com.example.ui.theme.SystemBorder
 import com.example.viewmodel.SoloFitUiState
-import com.example.widget.HunterCharacterWidgetProvider
-
-import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.Logout
-import com.example.data.remote.CloudSyncUiState
-import com.example.data.remote.HunterCloudProfile
 
 @Composable
 fun StatusScreen(
     uiState: SoloFitUiState,
-    cloudSyncState: CloudSyncUiState<HunterCloudProfile?>,
-    userEmail: String,
-    requiredHealthPermissions: Set<String>,
-    onSyncSteps: () -> Unit,
-    onOpenHealthConnectSettings: () -> Unit,
-    onOpenHealthConnectStore: () -> Unit,
-    onIncrementQuest: (DailyQuestEntity, Int) -> Unit,
-    onRerollQuests: () -> Unit,
+    openStudioOnEntry: Boolean = false,
+    onConsumedOpenStudio: () -> Unit = {},
     onAllocateStat: (String) -> Unit,
     onUpdateHunterName: (String) -> Unit,
-    onSaveCharacterStyle: (String, String, String, String, String) -> Unit,
-    onSelectStarterHero: (String) -> Unit,
+    onSaveCharacterStyle: (String, String, String, String, String, String, String) -> Unit,
+    onSelectStarterHero: (String, String) -> Unit,
     onUnlockOrEquipWeapon: (String, Int, Int) -> Unit,
     onUnlockOrEquipTitle: (String, Int, Int) -> Unit,
+    onGoToTasks: () -> Unit,
     onGoToWorkouts: () -> Unit,
-    onSignOut: () -> Unit,
+    onGoToGoals: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val soloColors = LocalSoloFitColors.current
@@ -134,24 +112,15 @@ fun StatusScreen(
     val profile = uiState.profile
     val quests = uiState.todayQuests
     val completedCount = quests.count { it.isCompleted }
-    val allQuestsCleared = quests.isNotEmpty() && completedCount == quests.size
+    val topGoalStreak = uiState.lifeGoals.maxOfOrNull { it.streakDays } ?: 0
 
     var showEditNameDialog by remember { mutableStateOf(false) }
-    var showCustomizerDialog by remember { mutableStateOf(false) }
+    var showCustomizerDialog by remember(openStudioOnEntry) { mutableStateOf(openStudioOnEntry) }
     var showTitleVault by remember { mutableStateOf(false) }
-    var showStepGuideDialog by remember { mutableStateOf(false) }
-
-    val healthPermissionLauncher = rememberLauncherForActivityResult(
-        contract = PermissionController.createRequestPermissionResultContract()
-    ) { granted ->
-        if (granted.containsAll(requiredHealthPermissions)) {
-            onSyncSteps()
-        }
-    }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // 0. Starter Anime Hero Selection Banner (shown until user picks/customizes a hero)
@@ -165,7 +134,7 @@ fun StatusScreen(
             }
         }
 
-        // 1. Living Anime Hunter Stage Card (Customizable & Evolves with Level!)
+        // 1. Living Realistic Anime Full-Body Hunter Stage Card
         item {
             HunterHeroStatusCard(
                 profile = profile,
@@ -185,120 +154,40 @@ fun StatusScreen(
             )
         }
 
-        // 2. Fitbit & Samsung Health Live Step Tracker (Health Connect)
+        // 2. Clean Daily Snapshot Row -> Jumps directly to Tasks, Health, or Life Goals
         item {
-            StepTrackerHealthCard(
-                uiState = uiState,
-                onConnectClick = {
-                    when (uiState.stepSyncState.availability) {
-                        HealthConnectAvailability.AVAILABLE -> {
-                            healthPermissionLauncher.launch(requiredHealthPermissions)
-                        }
-                        HealthConnectAvailability.UPDATE_REQUIRED,
-                        HealthConnectAvailability.UNAVAILABLE -> {
-                            onOpenHealthConnectStore()
-                        }
-                    }
-                },
-                onSyncNow = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onSyncSteps()
-                },
-                onOpenSettings = onOpenHealthConnectSettings,
-                onOpenGuide = { showStepGuideDialog = true }
-            )
-        }
-
-        // 3. Daily Morning Quests Header + Bonus Banner
-        item {
-            SystemCard(
-                glowColor = if (allQuestsCleared) soloColors.emerald else soloColors.cyan,
-                highlighted = true
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.system_notification_title),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = soloColors.cyan
-                        )
-                        Text(
-                            text = stringResource(R.string.daily_quests_title),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "3 random tasks assigned every morning • $completedCount/${quests.size} cleared",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    IconButton(
-                        onClick = onRerollQuests,
-                        modifier = Modifier.testTag("reroll_quests_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Generate fresh morning quests",
-                            tint = soloColors.cyan
-                        )
-                    }
-                }
-
-                AnimatedVisibility(visible = allQuestsCleared) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 12.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(soloColors.emerald.copy(alpha = 0.16f))
-                            .border(1.dp, soloColors.emerald.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Verified,
-                            contentDescription = "All quests cleared",
-                            tint = soloColors.emerald
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = "DAILY CLEAR BONUS CLAIMED!",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = soloColors.emerald
-                            )
-                            Text(
-                                text = "+100 Bonus XP • +50 Coins • +1 PER • Streak Extended",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
+                SnapshotTile(
+                    icon = Icons.Default.Checklist,
+                    label = "Tasks",
+                    value = "$completedCount/${quests.size}",
+                    accent = soloColors.cyan,
+                    onClick = onGoToTasks,
+                    modifier = Modifier.weight(1f).testTag("snapshot_tasks_tile")
+                )
+                SnapshotTile(
+                    icon = Icons.Default.DirectionsWalk,
+                    label = "Steps",
+                    value = "${profile.todaySteps}",
+                    accent = soloColors.emerald,
+                    onClick = onGoToWorkouts,
+                    modifier = Modifier.weight(1f).testTag("snapshot_health_tile")
+                )
+                SnapshotTile(
+                    icon = Icons.Default.Psychology,
+                    label = "Mind Streak",
+                    value = "${topGoalStreak}d",
+                    accent = soloColors.violet,
+                    onClick = onGoToGoals,
+                    modifier = Modifier.weight(1f).testTag("snapshot_goals_tile")
+                )
             }
         }
 
-        // 4. The 3 Daily Morning Quests
-        items(quests, key = { it.id }) { quest ->
-            DailyQuestCard(
-                quest = quest,
-                onStepProgress = { delta ->
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onIncrementQuest(quest, delta)
-                },
-                onCompleteNow = {
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onIncrementQuest(quest, quest.targetValue - quest.currentValue)
-                }
-            )
-        }
-
-        // 5. Gym Comeback Quick CTA
+        // 3. Gym Comeback Quick CTA
         item {
             SystemCard(glowColor = soloColors.violet) {
                 Row(
@@ -308,12 +197,12 @@ fun StatusScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "READY TO HIT THE GYM?",
+                            text = "HEALTH & TRAINING",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Log a lift, run, or comeback circuit to evolve your Hunter.",
+                            text = "View Fitbit & Samsung Health rings, sync watch runs, or log a lift.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -329,13 +218,13 @@ fun StatusScreen(
                     ) {
                         Icon(Icons.Default.FitnessCenter, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Log", style = MaterialTheme.typography.labelLarge)
+                        Text("Health", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
         }
 
-        // 6. Hunter RPG Stats Window
+        // 4. Hunter RPG Stats Window
         item {
             HunterStatsPanel(
                 profile = profile,
@@ -346,7 +235,7 @@ fun StatusScreen(
             )
         }
 
-        // 7. Free Coin Rewards / Hunter Titles Vault
+        // 5. Free Coin Rewards / Hunter Titles Vault
         item {
             SystemCard(glowColor = soloColors.gold) {
                 Row(
@@ -465,52 +354,6 @@ fun StatusScreen(
                 }
             }
         }
-
-        // 8. Cloud Save Account Card
-        item {
-            val isError = cloudSyncState is CloudSyncUiState.Error
-            val statusColor = if (isError) soloColors.crimson else soloColors.cyan
-            SystemCard(glowColor = statusColor) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        Icon(
-                            imageVector = if (isError) Icons.Default.CloudOff else Icons.Default.CloudDone,
-                            contentDescription = "Cloud Sync Status",
-                            tint = statusColor
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = when (cloudSyncState) {
-                                    is CloudSyncUiState.Loading -> "CLOUD SYNC CONNECTING..."
-                                    is CloudSyncUiState.Success -> "FIREBASE CLOUD SYNC ACTIVE"
-                                    is CloudSyncUiState.Error -> "CLOUD SYNC OFFLINE"
-                                },
-                                style = MaterialTheme.typography.labelLarge,
-                                color = statusColor
-                            )
-                            Text(
-                                text = userEmail.ifBlank { "Signed in with Google" },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = onSignOut,
-                        modifier = Modifier.testTag("sign_out_button")
-                    ) {
-                        Icon(Icons.Default.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Sign Out", style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-            }
-        }
     }
 
     if (showEditNameDialog) {
@@ -549,28 +392,43 @@ fun StatusScreen(
     if (showCustomizerDialog) {
         CharacterCustomizerDialog(
             profile = profile,
-            onDismiss = { showCustomizerDialog = false },
+            onDismiss = {
+                showCustomizerDialog = false
+                onConsumedOpenStudio()
+            },
+            onUpdateName = onUpdateHunterName,
             onSaveStyle = onSaveCharacterStyle,
             onUnlockOrEquipWeapon = onUnlockOrEquipWeapon
         )
     }
+}
 
-    if (showStepGuideDialog) {
-        HealthSetupGuideDialog(
-            availability = uiState.stepSyncState.availability,
-            fitbitInstalled = uiState.stepSyncState.fitbitInstalled,
-            samsungHealthInstalled = uiState.stepSyncState.samsungHealthInstalled,
-            onOpenHealthConnectSettings = onOpenHealthConnectSettings,
-            onOpenHealthConnectStore = onOpenHealthConnectStore,
-            onSyncNow = {
-                onSyncSteps()
-                showStepGuideDialog = false
-            },
-            onDismiss = { showStepGuideDialog = false }
-        )
+@Composable
+private fun SnapshotTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    value: String,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(SlateSurface)
+            .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Icon(imageVector = icon, contentDescription = label, tint = accent, modifier = Modifier.size(18.dp))
+        Text(text = value, style = MaterialTheme.typography.titleMedium, color = accent, fontWeight = FontWeight.Bold)
+        Text(text = label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HunterHeroStatusCard(
     profile: HunterProfileEntity,
@@ -587,118 +445,134 @@ private fun HunterHeroStatusCard(
 
     val evolutionTier = evolutionStageName(profile.level)
     val nextMilestone = nextEvolutionHint(profile.level)
+    val currentClassInfo = QuestGenerator.characterClasses.firstOrNull { it.key == profile.characterClass }
 
     SystemCard(glowColor = auraColor, highlighted = true) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(215.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .clickable {
                     powerBurst = !powerBurst
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 }
         ) {
+            val isNarrow = maxWidth < 340.dp
+            val heroWidth = if (isNarrow) 128.dp else 152.dp
+            val heroHeight = if (isNarrow) 196.dp else 224.dp
+
             Image(
                 painter = painterResource(id = R.drawable.img_hunter_banner),
                 contentDescription = "Dungeon Arena Banner",
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.matchParentSize()
             )
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .matchParentSize()
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                ObsidianBg.copy(alpha = 0.25f),
+                                ObsidianBg.copy(alpha = 0.50f),
                                 ObsidianBg.copy(alpha = 0.94f)
                             )
                         )
                     )
             )
 
-            // Free Forever Badge top-left
-            Box(
+            Row(
                 modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(10.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(ObsidianBg.copy(alpha = 0.84f))
-                    .border(1.dp, soloColors.emerald.copy(alpha = 0.7f), RoundedCornerShape(999.dp))
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .fillMaxWidth()
+                    .heightIn(min = heroHeight)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = stringResource(R.string.free_forever_badge),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = soloColors.emerald
-                )
-            }
-
-            // Rank Badge top-right
-            RankBadge(
-                rank = rank,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(10.dp)
-            )
-
-            // Live Evolving Animated Anime Character in Center-Right
-            AnimeHunterAvatar(
-                level = profile.level,
-                characterClass = profile.characterClass,
-                auraKey = profile.auraKey,
-                hairStyle = profile.hairStyle,
-                hairColorKey = profile.hairColorKey,
-                skinToneKey = profile.skinToneKey,
-                weaponKey = profile.weaponKey,
-                isPowerBurst = powerBurst,
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = 10.dp, top = 16.dp)
-                    .size(148.dp)
-            )
-
-            // Hunter Name + Level + Evolution Info bottom-left
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth(0.58f)
-                    .padding(12.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = profile.hunterName,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    IconButton(
-                        onClick = onEditNameClick,
-                        modifier = Modifier.size(30.dp).testTag("edit_hunter_name_button")
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = "Edit Hunter Name",
-                            tint = auraColor,
-                            modifier = Modifier.size(16.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(ObsidianBg.copy(alpha = 0.84f))
+                                .border(1.dp, soloColors.emerald.copy(alpha = 0.7f), RoundedCornerShape(999.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.free_forever_badge),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = soloColors.emerald
+                            )
+                        }
+                        RankBadge(rank = rank)
                     }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onEditNameClick)
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = profile.hunterName,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        IconButton(
+                            onClick = onEditNameClick,
+                            modifier = Modifier.size(36.dp).testTag("edit_hunter_name_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Rename Hunter",
+                                tint = auraColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "LV.${profile.level} • ${currentClassInfo?.name ?: profile.characterClass}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = auraColor
+                    )
+                    Text(
+                        text = "\"${profile.equippedTitle}\"\n$evolutionTier",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = soloColors.gold
+                    )
+                    Text(
+                        text = nextMilestone,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-                Text(
-                    text = "LV.${profile.level} • \"${profile.equippedTitle}\"",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = auraColor
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = evolutionTier,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = soloColors.gold
-                )
-                Text(
-                    text = nextMilestone,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+
+                AnimeHunterAvatar(
+                    level = profile.level,
+                    characterClass = profile.characterClass,
+                    bodyType = profile.bodyType,
+                    headgearKey = profile.headgearKey,
+                    auraKey = profile.auraKey,
+                    hairStyle = profile.hairStyle,
+                    hairColorKey = profile.hairColorKey,
+                    skinToneKey = profile.skinToneKey,
+                    weaponKey = profile.weaponKey,
+                    isPowerBurst = powerBurst,
+                    modifier = Modifier
+                        .width(heroWidth)
+                        .height(heroHeight)
                 )
             }
         }
@@ -718,355 +592,31 @@ private fun HunterHeroStatusCard(
             ) {
                 Icon(Icons.Default.Style, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Customize & Gear", style = MaterialTheme.typography.labelLarge)
+                Text("Hero Studio & Gear", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             OutlinedButton(
+                onClick = onEditNameClick,
+                modifier = Modifier.testTag("rename_hunter_button")
+            ) {
+                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Name", style = MaterialTheme.typography.labelLarge)
+            }
+            IconButton(
                 onClick = onShowOffClick,
                 modifier = Modifier.testTag("show_off_hunter_button")
             ) {
-                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Flex", style = MaterialTheme.typography.labelLarge)
+                Icon(Icons.Default.Share, contentDescription = "Share Hunter Card", tint = auraColor)
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
-        val context = LocalContext.current
-        OutlinedButton(
-            onClick = {
-                HunterCharacterWidgetProvider.requestUpdate(context)
-                val widgetManager = AppWidgetManager.getInstance(context)
-                val provider = ComponentName(context, HunterCharacterWidgetProvider::class.java)
-                if (widgetManager.isRequestPinAppWidgetSupported) {
-                    widgetManager.requestPinAppWidget(provider, null, null)
-                } else {
-                    Toast.makeText(
-                        context,
-                        "Long-press your Home Screen -> Widgets -> SoloFit to add your Character Widget!",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            },
-            modifier = Modifier.fillMaxWidth().testTag("pin_character_widget_button")
-        ) {
-            Icon(Icons.Default.Widgets, contentDescription = null, modifier = Modifier.size(16.dp), tint = auraColor)
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Add Character Widget to Home Screen", style = MaterialTheme.typography.labelLarge)
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(12.dp))
         XpProgressBar(currentXp = profile.currentXp, requiredXp = requiredXp)
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(12.dp))
         CurrencyAndStreakChips(
             coins = profile.coins,
             streakDays = profile.streakDays,
             weeklyXp = profile.weeklyXp
-        )
-    }
-}
-
-@Composable
-private fun StepTrackerHealthCard(
-    uiState: SoloFitUiState,
-    onConnectClick: () -> Unit,
-    onSyncNow: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenGuide: () -> Unit
-) {
-    val soloColors = LocalSoloFitColors.current
-    val syncState = uiState.stepSyncState
-    val todaySteps = uiState.profile.todaySteps
-    val weeklySteps = uiState.profile.weeklySteps
-    val stepGoal = 8000
-    val sourcesText = uiState.profile.stepSourcesCsv.ifBlank {
-        when {
-            syncState.fitbitInstalled && syncState.samsungHealthInstalled -> "Fitbit & Samsung Health detected"
-            syncState.fitbitInstalled -> "Fitbit detected"
-            syncState.samsungHealthInstalled -> "Samsung Health detected"
-            else -> "Syncs Fitbit & Samsung Health via Health Connect"
-        }
-    }
-
-    SystemCard(glowColor = soloColors.emerald, highlighted = syncState.hasPermission) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(soloColors.emerald.copy(alpha = 0.16f))
-                        .border(1.dp, soloColors.emerald, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DirectionsWalk,
-                        contentDescription = "Steps Tracker",
-                        tint = soloColors.emerald
-                    )
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
-                    Text(
-                        text = "FITBIT & SAMSUNG HEALTH STEPS",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = soloColors.emerald
-                    )
-                    Text(
-                        text = sourcesText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            if (syncState.hasPermission) {
-                IconButton(
-                    onClick = onSyncNow,
-                    modifier = Modifier.testTag("sync_steps_button")
-                ) {
-                    Icon(Icons.Default.Sync, contentDescription = "Sync steps", tint = soloColors.cyan)
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        if (syncState.hasPermission) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom
-            ) {
-                Column {
-                    Text(
-                        text = "$todaySteps",
-                        style = MaterialTheme.typography.displayLarge,
-                        color = soloColors.cyan
-                    )
-                    Text(
-                        text = "STEPS TODAY (GOAL $stepGoal) • +15 XP / 1k steps",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = "$weeklySteps",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = soloColors.emerald
-                    )
-                    Text(
-                        text = "7-DAY TOTAL",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            LinearProgressIndicator(
-                progress = { (todaySteps.toFloat() / stepGoal.toFloat()).coerceIn(0f, 1f) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(7.dp)
-                    .clip(RoundedCornerShape(999.dp)),
-                color = soloColors.emerald,
-                trackColor = ObsidianBg
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Watch, contentDescription = null, tint = soloColors.cyan, modifier = Modifier.size(14.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Enable Health Connect sync in Fitbit / Samsung Health",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                IconButton(onClick = onOpenSettings, modifier = Modifier.size(30.dp)) {
-                    Icon(Icons.Default.Settings, contentDescription = "Health Connect Settings", tint = soloColors.cyan, modifier = Modifier.size(16.dp))
-                }
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-            OutlinedButton(
-                onClick = onOpenGuide,
-                modifier = Modifier.fillMaxWidth().testTag("open_step_guide_button")
-            ) {
-                Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(16.dp), tint = soloColors.cyan)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Android & Apple Setup Guide (Fitbit / Samsung)", style = MaterialTheme.typography.labelLarge)
-            }
-        } else {
-            Text(
-                text = when (syncState.availability) {
-                    HealthConnectAvailability.AVAILABLE ->
-                        "Connect Health Connect so steps from Fitbit and Samsung Health automatically level up your Hunter and clear daily step quests!"
-                    HealthConnectAvailability.UPDATE_REQUIRED ->
-                        "Update Health Connect from Google Play to sync your Fitbit and Samsung Health steps."
-                    HealthConnectAvailability.UNAVAILABLE ->
-                        "Health Connect is required to import steps from Fitbit and Samsung Health on this device."
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = onConnectClick,
-                    modifier = Modifier.weight(1f).testTag("connect_health_connect_button"),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = soloColors.emerald,
-                        contentColor = ObsidianBg
-                    )
-                ) {
-                    Text(
-                        text = if (syncState.availability == HealthConnectAvailability.AVAILABLE) {
-                            "Connect Fitbit / Samsung Health"
-                        } else {
-                            "Install / Update Health Connect"
-                        },
-                        style = MaterialTheme.typography.labelLarge
-                    )
-                }
-                IconButton(onClick = onOpenSettings) {
-                    Icon(Icons.Default.Settings, contentDescription = "Health Connect Settings", tint = soloColors.cyan)
-                }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            OutlinedButton(
-                onClick = onOpenGuide,
-                modifier = Modifier.fillMaxWidth().testTag("open_step_guide_button")
-            ) {
-                Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(16.dp), tint = soloColors.cyan)
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Android & Apple Setup Guide (Fitbit / Samsung)", style = MaterialTheme.typography.labelLarge)
-            }
-        }
-    }
-}
-
-@Composable
-private fun DailyQuestCard(
-    quest: DailyQuestEntity,
-    onStepProgress: (Int) -> Unit,
-    onCompleteNow: () -> Unit
-) {
-    val soloColors = LocalSoloFitColors.current
-    val progress = if (quest.targetValue > 0) {
-        (quest.currentValue.toFloat() / quest.targetValue.toFloat()).coerceIn(0f, 1f)
-    } else 0f
-    val stepDelta = when {
-        quest.targetValue >= 1000 -> 1000
-        quest.targetValue >= 40 -> 10
-        quest.targetValue >= 10 -> 5
-        else -> 1
-    }
-
-    SystemCard(
-        glowColor = if (quest.isCompleted) soloColors.emerald else soloColors.cyan,
-        highlighted = !quest.isCompleted
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = quest.category.uppercase(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (quest.isCompleted) soloColors.emerald else soloColors.violet
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "+${quest.xpReward} XP • +${quest.coinReward} Coins • +${quest.statReward} ${quest.statType}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = soloColors.gold
-                    )
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = quest.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = quest.description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            if (quest.isCompleted) {
-                Icon(
-                    imageVector = Icons.Default.CheckCircle,
-                    contentDescription = "Quest completed",
-                    tint = soloColors.emerald,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "${quest.currentValue} / ${quest.targetValue} ${quest.unit}",
-                style = MaterialTheme.typography.labelLarge,
-                color = if (quest.isCompleted) soloColors.emerald else soloColors.cyan
-            )
-            if (!quest.isCompleted) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (quest.targetValue > 1) {
-                        OutlinedButton(
-                            onClick = { onStepProgress(stepDelta) },
-                            modifier = Modifier.height(40.dp).testTag("quest_step_${quest.slotIndex}"),
-                            contentPadding = PaddingValues(horizontal = 12.dp)
-                        ) {
-                            Text("+$stepDelta", style = MaterialTheme.typography.labelLarge)
-                        }
-                    }
-                    Button(
-                        onClick = onCompleteNow,
-                        modifier = Modifier.height(40.dp).testTag("quest_complete_${quest.slotIndex}"),
-                        contentPadding = PaddingValues(horizontal = 14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = soloColors.cyan,
-                            contentColor = ObsidianBg
-                        )
-                    ) {
-                        Text("Clear", style = MaterialTheme.typography.labelLarge)
-                    }
-                }
-            } else {
-                Text(
-                    text = "CLEARED",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = soloColors.emerald
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-        LinearProgressIndicator(
-            progress = { progress },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(6.dp)
-                .clip(RoundedCornerShape(999.dp)),
-            color = if (quest.isCompleted) soloColors.emerald else soloColors.cyan,
-            trackColor = ObsidianBg
         )
     }
 }
@@ -1185,10 +735,11 @@ private fun HunterStatsPanel(
 @Composable
 private fun StarterHeroPickerCard(
     currentClass: String,
-    onPickHero: (String) -> Unit,
+    onPickHero: (String, String) -> Unit,
     onOpenFullStudio: () -> Unit
 ) {
     val soloColors = LocalSoloFitColors.current
+    var starterBodyType by remember { mutableStateOf("BOY") }
 
     SystemCard(glowColor = soloColors.violet, highlighted = true) {
         Row(
@@ -1203,17 +754,38 @@ private fun StarterHeroPickerCard(
                     color = soloColors.violet
                 )
                 Text(
-                    text = "CHOOSE YOUR ANIME HERO",
+                    text = "CHOOSE YOUR HUNTER CLASS",
                     style = MaterialTheme.typography.titleLarge
                 )
                 Text(
-                    text = "Tap any Hunter to start—your hero grows wings, armor & a crown as you level up!",
+                    text = "Choose Male or Female and pick any Hunter to begin—you can switch classes once a month in Settings.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             TextButton(onClick = onOpenFullStudio) {
                 Text("Studio", color = soloColors.cyan)
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            QuestGenerator.characterBodyTypes.forEach { bt ->
+                val selected = starterBodyType == bt.key
+                OutlinedButton(
+                    onClick = { starterBodyType = bt.key },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = if (selected) soloColors.cyan.copy(alpha = 0.16f) else Color.Transparent,
+                        contentColor = if (selected) soloColors.cyan else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                ) {
+                    Text(bt.name, style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
 
@@ -1230,7 +802,7 @@ private fun StarterHeroPickerCard(
                 val accent = resolveAuraColor(hero.defaultAura)
                 Column(
                     modifier = Modifier
-                        .width(126.dp)
+                        .width(196.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(SlateSurface)
                         .border(
@@ -1238,32 +810,39 @@ private fun StarterHeroPickerCard(
                             color = if (isSelected) accent else SystemBorder,
                             shape = RoundedCornerShape(14.dp)
                         )
-                        .clickable { onPickHero(hero.key) }
-                        .padding(10.dp)
+                        .clickable { onPickHero(hero.key, starterBodyType) }
+                        .padding(12.dp)
                         .testTag("starter_hero_${hero.key}"),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     AnimeHunterAvatar(
                         level = 3,
                         characterClass = hero.key,
+                        bodyType = starterBodyType,
                         auraKey = hero.defaultAura,
                         hairStyle = hero.defaultHairStyle,
                         hairColorKey = hero.defaultHairColor,
                         skinToneKey = "FAIR",
                         weaponKey = if (hero.key == "VALKYRIE" || hero.key == "PHANTOM") "DAGGERS" else "FISTS",
-                        modifier = Modifier.size(84.dp)
+                        modifier = Modifier.width(88.dp).height(118.dp)
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = hero.name,
                         style = MaterialTheme.typography.labelLarge,
                         color = accent
                     )
                     Text(
-                        text = hero.tagline,
+                        text = hero.bestFor,
                         style = MaterialTheme.typography.labelSmall,
+                        color = soloColors.gold
+                    )
+                    Text(
+                        text = hero.description,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2
+                        maxLines = 4
                     )
                 }
             }

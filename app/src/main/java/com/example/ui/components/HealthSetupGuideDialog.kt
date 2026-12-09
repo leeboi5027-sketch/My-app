@@ -317,11 +317,11 @@ private fun AppleConnectionGuideContent() {
         }
 
         GuideSectionCard(
-            title = "APPLE WATCH / IPHONE WIFE OR FRIEND DUEL",
+            title = "APPLE WATCH / IPHONE FRIEND DUEL",
             accent = soloColors.gold
         ) {
             GuideStepItem(1, "Note: Apple Watch cannot pair directly to Android or write straight to Android Health Connect.")
-            GuideStepItem(2, "To compete with a wife or friend on iPhone / Apple Watch, open SoloFit's Rivals tab and tap + Add Rival -> Quick Add.")
+            GuideStepItem(2, "To compete with a friend on iPhone / Apple Watch, open SoloFit's Rivals tab and tap + Add Friend -> Quick Add.")
             GuideStepItem(3, "Enter their daily workouts, steps-earned XP, and streak to battle side-by-side in the animated 1v1 Anime Boss Duel!")
         }
     }

@@ -64,7 +64,7 @@ class HunterCharacterWidgetProvider : AppWidgetProvider() {
                 .toInt()
                 .coerceIn(0, 100)
             val stageName = evolutionStageName(profile.level)
-            val characterBitmap = HunterWidgetBitmapRenderer.renderCharacterBitmap(profile)
+            val characterBitmap = HunterWidgetBitmapRenderer.renderCharacterBitmap(context, profile)
 
             val launchIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP

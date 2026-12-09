@@ -25,6 +25,8 @@
         "todaySteps": { "type": "integer" },
         "weeklySteps": { "type": "integer" },
         "characterClass": { "type": "string" },
+        "bodyType": { "type": "string", "enum": ["BOY", "GIRL"] },
+        "headgearKey": { "type": "string", "enum": ["NONE", "VISOR", "HEADBAND", "MASK"] },
         "auraKey": { "type": "string" },
         "hairStyle": { "type": "string" },
         "hairColorKey": { "type": "string" },
@@ -32,8 +34,10 @@
         "weaponKey": { "type": "string" },
         "unlockedGearCsv": { "type": "string" },
         "hasChosenHero": { "type": "boolean" },
-        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+        "lastClassChangeAtMs": { "type": "integer" },
+        "myFriendCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "userId", "hunterName", "level", "currentXp", "totalXp", "weeklyXp", "coins", "streakDays",
@@ -45,7 +49,7 @@
     },
     "PublicHunterCard": {
       "title": "PublicHunterCard",
-      "description": "PII-free public Hunter duel card keyed by UID for live rival/wife stat syncing.",
+      "description": "PII-free public Hunter card keyed by UID for live friend, group, and competition stat syncing.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
@@ -57,7 +61,11 @@
         "streakDays": { "type": "integer" },
         "weeklyWorkouts": { "type": "integer" },
         "todaySteps": { "type": "integer" },
+        "weeklySteps": { "type": "integer" },
+        "friendCode": { "type": "string" },
         "characterClass": { "type": "string" },
+        "bodyType": { "type": "string", "enum": ["BOY", "GIRL"] },
+        "headgearKey": { "type": "string", "enum": ["NONE", "VISOR", "HEADBAND", "MASK"] },
         "auraKey": { "type": "string" },
         "hairStyle": { "type": "string" },
         "hairColorKey": { "type": "string" },
@@ -74,7 +82,7 @@
     },
     "CloudWorkoutLog": {
       "title": "CloudWorkoutLog",
-      "description": "User-scoped workout log synced to Firestore.",
+      "description": "User-scoped workout log synced from manual entries or Health Connect (Samsung Health / Fitbit).",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
@@ -91,6 +99,11 @@
         "statGain": { "type": "integer" },
         "dateKey": { "type": "string" },
         "weekKey": { "type": "string" },
+        "externalRecordId": { "type": "string" },
+        "sourceApp": { "type": "string" },
+        "caloriesBurned": { "type": "integer" },
+        "distanceMeters": { "type": "integer" },
+        "avgHeartRate": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -100,9 +113,34 @@
         "createdAt", "updatedAt"
       ]
     },
+    "CloudLifeGoal": {
+      "title": "CloudLifeGoal",
+      "description": "Owner-only life goal and sobriety / mental strength streak tracker.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "goalType": { "type": "string" },
+        "motivationNote": { "type": "string" },
+        "streakDays": { "type": "integer" },
+        "bestStreakDays": { "type": "integer" },
+        "totalCleanDays": { "type": "integer" },
+        "cravingsResisted": { "type": "integer" },
+        "lastCheckInDateKey": { "type": "string" },
+        "lastSlipDateKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "title", "category", "goalType", "motivationNote",
+        "streakDays", "bestStreakDays", "totalCleanDays", "cravingsResisted",
+        "lastCheckInDateKey", "lastSlipDateKey", "createdAt", "updatedAt"
+      ]
+    },
     "CloudRival": {
       "title": "CloudRival",
-      "description": "User-scoped rival/partner duel record.",
+      "description": "User-scoped friend/rival record.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
@@ -116,10 +154,14 @@
         "totalXp": { "type": "integer" },
         "streakDays": { "type": "integer" },
         "weeklyWorkouts": { "type": "integer" },
+        "todaySteps": { "type": "integer" },
+        "weeklySteps": { "type": "integer" },
         "questsCompleted": { "type": "integer" },
         "challengeGoalXp": { "type": "integer" },
         "pinned": { "type": "boolean" },
         "characterClass": { "type": "string" },
+        "bodyType": { "type": "string", "enum": ["BOY", "GIRL"] },
+        "headgearKey": { "type": "string", "enum": ["NONE", "VISOR", "HEADBAND", "MASK"] },
         "auraKey": { "type": "string" },
         "hairStyle": { "type": "string" },
         "hairColorKey": { "type": "string" },
@@ -134,6 +176,142 @@
         "challengeGoalXp", "pinned", "characterClass", "auraKey", "hairStyle",
         "hairColorKey", "skinToneKey", "weaponKey", "createdAt", "updatedAt"
       ]
+    },
+    "FriendCodeLookup": {
+      "title": "FriendCodeLookup",
+      "description": "Exact-code lookup record mapping a friend code to a userId.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "hunterName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "hunterName", "createdAt", "updatedAt"]
+    },
+    "CloudFriendRequest": {
+      "title": "CloudFriendRequest",
+      "description": "Mutual friend connection request sent when a user adds another user by friend code.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string" },
+        "recipientUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderLevel": { "type": "integer" },
+        "senderRank": { "type": "string" },
+        "senderCharacterClass": { "type": "string" },
+        "senderAuraKey": { "type": "string" },
+        "senderFriendCode": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "DECLINED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "senderUid", "recipientUid", "senderName", "senderLevel", "senderRank",
+        "senderCharacterClass", "senderAuraKey", "senderFriendCode", "status",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "CloudDuelChannel": {
+      "title": "CloudDuelChannel",
+      "description": "1v1 Friend chat, motivation, trash talk, and leader emote channel summary.",
+      "type": "object",
+      "properties": {
+        "participantUids": { "type": "array" },
+        "lastMessage": { "type": "string" },
+        "lastSenderUid": { "type": "string" },
+        "lastSenderName": { "type": "string" },
+        "lastType": { "type": "string", "enum": ["CHAT", "MOTIVATE", "TRASH_TALK", "EMOTE"] },
+        "lastEmoteKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "participantUids", "lastMessage", "lastSenderUid", "lastSenderName",
+        "lastType", "lastEmoteKey", "createdAt", "updatedAt"
+      ]
+    },
+    "CloudSocialMessage": {
+      "title": "CloudSocialMessage",
+      "description": "Chat message, motivation boost, friendly trash talk, or leader emote.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "text": { "type": "string" },
+        "messageType": { "type": "string", "enum": ["CHAT", "MOTIVATE", "TRASH_TALK", "EMOTE"] },
+        "emoteKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderUid", "senderName", "participantUids", "text", "messageType", "emoteKey", "createdAt"]
+    },
+    "CloudHunterGroup": {
+      "title": "CloudHunterGroup",
+      "description": "Shared fitness squad/group for running group challenges together.",
+      "type": "object",
+      "properties": {
+        "creatorUid": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "inviteCode": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["creatorUid", "name", "description", "inviteCode", "memberUids", "createdAt", "updatedAt"]
+    },
+    "GroupInviteLookup": {
+      "title": "GroupInviteLookup",
+      "description": "Exact-code invite lookup for joining a Hunter group.",
+      "type": "object",
+      "properties": {
+        "groupId": { "type": "string" },
+        "groupName": { "type": "string" },
+        "creatorUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupId", "groupName", "creatorUid", "createdAt", "updatedAt"]
+    },
+    "CloudCompetition": {
+      "title": "CloudCompetition",
+      "description": "Friend or group workout competition.",
+      "type": "object",
+      "properties": {
+        "creatorUid": { "type": "string" },
+        "title": { "type": "string" },
+        "metricType": { "type": "string", "enum": ["MOST_STEPS", "MOST_XP", "MOST_WORKOUTS", "LONGEST_STREAK"] },
+        "timeframe": { "type": "string", "enum": ["DAILY", "WEEKLY", "MONTHLY"] },
+        "targetValue": { "type": "integer" },
+        "groupId": { "type": "string" },
+        "groupName": { "type": "string" },
+        "inviteCode": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "startsAtMs": { "type": "integer" },
+        "endsAtMs": { "type": "integer" },
+        "status": { "type": "string", "enum": ["ACTIVE", "COMPLETED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "creatorUid", "title", "metricType", "timeframe", "targetValue",
+        "groupId", "groupName", "inviteCode", "memberUids", "startsAtMs", "endsAtMs",
+        "status", "createdAt", "updatedAt"
+      ]
+    },
+    "CompetitionInviteLookup": {
+      "title": "CompetitionInviteLookup",
+      "description": "Exact-code invite lookup for joining a workout competition.",
+      "type": "object",
+      "properties": {
+        "compId": { "type": "string" },
+        "title": { "type": "string" },
+        "creatorUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["compId", "title", "creatorUid", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -143,15 +321,55 @@
     },
     "/hunter_cards/{cardUserId}": {
       "schema": { "$ref": "#/entities/PublicHunterCard" },
-      "description": "PII-free public duel card readable by exact UID only (no list scraping)."
+      "description": "PII-free public card readable by exact UID only (no list scraping)."
     },
     "/users/{userId}/workouts/{workoutId}": {
       "schema": { "$ref": "#/entities/CloudWorkoutLog" },
       "description": "Owner-only workout logs."
     },
+    "/users/{userId}/life_goals/{goalId}": {
+      "schema": { "$ref": "#/entities/CloudLifeGoal" },
+      "description": "Owner-only life goals and sobriety/mental-strength streaks."
+    },
     "/users/{userId}/rivals/{rivalId}": {
       "schema": { "$ref": "#/entities/CloudRival" },
-      "description": "Owner-only saved rivals and 1v1 duel targets."
+      "description": "Owner-only saved friends and 1v1 duel targets."
+    },
+    "/duel_channels/{channelId}": {
+      "schema": { "$ref": "#/entities/CloudDuelChannel" },
+      "description": "Shared 1v1 friend duel chat & leader emote channel."
+    },
+    "/duel_channels/{channelId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/CloudSocialMessage" },
+      "description": "Chat messages, encouragement, trash talk, and leader emotes inside a duel channel."
+    },
+    "/friend_codes/{code}": {
+      "schema": { "$ref": "#/entities/FriendCodeLookup" },
+      "description": "Exact-code friend lookup documents (no list scraping)."
+    },
+    "/friend_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/CloudFriendRequest" },
+      "description": "Mutual friend connection requests scoped to senderUid or recipientUid."
+    },
+    "/groups/{groupId}": {
+      "schema": { "$ref": "#/entities/CloudHunterGroup" },
+      "description": "Shared workout squads/groups scoped to memberUids."
+    },
+    "/groups/{groupId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/CloudSocialMessage" },
+      "description": "Group chat, motivation, and leader emote messages."
+    },
+    "/group_invites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/GroupInviteLookup" },
+      "description": "Exact-code invite documents for joining a group (no list scraping)."
+    },
+    "/competitions/{compId}": {
+      "schema": { "$ref": "#/entities/CloudCompetition" },
+      "description": "Shared workout competitions scoped to memberUids."
+    },
+    "/competition_invites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/CompetitionInviteLookup" },
+      "description": "Exact-code invite documents for joining a competition (no list scraping)."
     }
   }
 }

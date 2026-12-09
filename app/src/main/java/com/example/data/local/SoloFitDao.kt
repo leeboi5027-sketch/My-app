@@ -19,21 +19,30 @@ interface SoloFitDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertProfile(profile: HunterProfileEntity)
 
-    // Daily Quests
-    @Query("SELECT * FROM daily_quests WHERE questDate = :dateKey ORDER BY slotIndex ASC")
+    // Daily Quests & Custom Daily Tasks
+    @Query("SELECT * FROM daily_quests WHERE questDate = :dateKey ORDER BY isCustom ASC, slotIndex ASC, id ASC")
     fun observeQuestsForDate(dateKey: String): Flow<List<DailyQuestEntity>>
 
-    @Query("SELECT * FROM daily_quests WHERE questDate = :dateKey ORDER BY slotIndex ASC")
+    @Query("SELECT * FROM daily_quests WHERE questDate = :dateKey ORDER BY isCustom ASC, slotIndex ASC, id ASC")
     suspend fun getQuestsForDateOnce(dateKey: String): List<DailyQuestEntity>
+
+    @Query("SELECT * FROM daily_quests WHERE isCustom = 1 AND isRecurringDaily = 1 ORDER BY id DESC")
+    suspend fun getRecurringCustomQuestsOnce(): List<DailyQuestEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertQuests(quests: List<DailyQuestEntity>)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertQuest(quest: DailyQuestEntity): Long
+
     @Update
     suspend fun updateQuest(quest: DailyQuestEntity)
 
-    @Query("DELETE FROM daily_quests WHERE questDate = :dateKey")
-    suspend fun deleteQuestsForDate(dateKey: String)
+    @Query("DELETE FROM daily_quests WHERE id = :id")
+    suspend fun deleteQuestById(id: Long)
+
+    @Query("DELETE FROM daily_quests WHERE questDate = :dateKey AND isCustom = 0")
+    suspend fun deleteSystemQuestsForDate(dateKey: String)
 
     // Workouts
     @Query("SELECT * FROM workout_logs WHERE weekKey = :weekKey ORDER BY createdAt DESC")
@@ -41,6 +50,9 @@ interface SoloFitDao {
 
     @Query("SELECT * FROM workout_logs WHERE weekKey = :weekKey ORDER BY createdAt DESC")
     suspend fun getWorkoutsForWeekOnce(weekKey: String): List<WorkoutLogEntity>
+
+    @Query("SELECT * FROM workout_logs WHERE externalRecordId = :externalRecordId LIMIT 1")
+    suspend fun getWorkoutByExternalId(externalRecordId: String): WorkoutLogEntity?
 
     @Query("SELECT * FROM workout_logs ORDER BY createdAt DESC LIMIT 50")
     fun observeRecentWorkouts(): Flow<List<WorkoutLogEntity>>
@@ -51,7 +63,23 @@ interface SoloFitDao {
     @Query("DELETE FROM workout_logs WHERE id = :id")
     suspend fun deleteWorkoutById(id: Long)
 
-    // AI Music Tracks
+    // Life Goals (Quit Drinking / Sobriety & Mental Strength)
+    @Query("SELECT * FROM life_goals ORDER BY createdAt ASC")
+    fun observeLifeGoals(): Flow<List<LifeGoalEntity>>
+
+    @Query("SELECT * FROM life_goals ORDER BY createdAt ASC")
+    suspend fun getAllLifeGoalsOnce(): List<LifeGoalEntity>
+
+    @Query("SELECT * FROM life_goals WHERE id = :id")
+    suspend fun getLifeGoalById(id: Long): LifeGoalEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertLifeGoal(goal: LifeGoalEntity): Long
+
+    @Query("DELETE FROM life_goals WHERE id = :id")
+    suspend fun deleteLifeGoalById(id: Long)
+
+    // AI Music Tracks (retained for DB compatibility)
     @Query("SELECT * FROM ai_tracks ORDER BY createdAt DESC")
     fun observeAiTracks(): Flow<List<AiTrackEntity>>
 
@@ -88,6 +116,9 @@ interface SoloFitDao {
 
     @Query("DELETE FROM workout_logs")
     suspend fun clearAllWorkouts()
+
+    @Query("DELETE FROM life_goals")
+    suspend fun clearAllLifeGoals()
 
     @Query("DELETE FROM rivals")
     suspend fun clearAllRivals()

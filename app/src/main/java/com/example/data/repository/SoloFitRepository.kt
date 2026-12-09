@@ -2,26 +2,37 @@ package com.example.data.repository
 
 import android.content.Context
 import android.util.Base64
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.example.data.ai.AiMusicComposer
 import com.example.data.health.HealthConnectStepManager
 import com.example.data.health.StepSyncResult
-import com.example.data.local.AiTrackEntity
 import com.example.data.local.DailyQuestEntity
 import com.example.data.local.HunterProfileEntity
+import com.example.data.local.LifeGoalEntity
 import com.example.data.local.RivalEntity
 import com.example.data.local.SoloFitDao
 import com.example.data.local.WorkoutLogEntity
+import com.example.data.quest.CharacterClassOption
+import com.example.data.quest.CompetitionMetric
+import com.example.data.quest.CompetitionTimeframe
 import com.example.data.quest.QuestGenerator
+import com.example.data.quest.SubTaskItem
+import com.example.data.remote.CloudCompetition
+import com.example.data.remote.CloudDuelChannel
+import com.example.data.remote.CloudFriendRequest
+import com.example.data.remote.CloudHunterGroup
+import com.example.data.remote.CloudSocialMessage
 import com.example.data.remote.FirestoreCloudRepository
 import com.example.data.remote.HunterCloudProfile
+import com.example.data.remote.PublicHunterCard
 import com.example.widget.HunterCharacterWidgetProvider
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONObject
+import java.util.Locale
 
 private val Context.soloFitDataStore by preferencesDataStore(name = "solofit_prefs")
 
@@ -36,6 +47,8 @@ data class StepRewardSyncOutcome(
     val syncResult: StepSyncResult,
     val xpGained: Int,
     val coinsGained: Int,
+    val importedWorkoutsCount: Int,
+    val importedWorkoutNames: List<String>,
     val levelUp: LevelUpResult?
 )
 
@@ -60,20 +73,45 @@ data class DecodedHunterProfile(
 class SoloFitRepository(
     private val context: Context,
     private val dao: SoloFitDao,
-    private val aiComposer: AiMusicComposer,
     val healthConnectManager: HealthConnectStepManager,
     private val cloudRepo: FirestoreCloudRepository,
-    private val currentUserId: String
+    val currentUserId: String
 ) {
     private val lastMorningCheckKey = stringPreferencesKey("last_morning_check_date")
     private val lastSignedInUidKey = stringPreferencesKey("last_signed_in_uid")
+    private val notificationsEnabledKey = booleanPreferencesKey("notifications_enabled")
+    private val autoHealthSyncKey = booleanPreferencesKey("auto_health_sync")
+    private val customUpdateUrlKey = stringPreferencesKey("custom_update_url")
 
     val profileFlow: Flow<HunterProfileEntity> = dao.observeProfile().map { it ?: HunterProfileEntity() }
     val todayQuestsFlow: Flow<List<DailyQuestEntity>> = dao.observeQuestsForDate(QuestGenerator.todayDateKey())
     val weekWorkoutsFlow: Flow<List<WorkoutLogEntity>> = dao.observeWorkoutsForWeek(QuestGenerator.currentWeekKey())
-    val aiTracksFlow: Flow<List<AiTrackEntity>> = dao.observeAiTracks()
+    val lifeGoalsFlow: Flow<List<LifeGoalEntity>> = dao.observeLifeGoals()
     val rivalsFlow: Flow<List<RivalEntity>> = dao.observeRivals()
     val cloudProfileFlow: Flow<HunterCloudProfile?> = cloudRepo.observeCloudProfile(currentUserId)
+    val incomingFriendRequestsFlow: Flow<List<CloudFriendRequest>> = cloudRepo.observeIncomingFriendRequests(currentUserId)
+    val groupsFlow: Flow<List<CloudHunterGroup>> = cloudRepo.observeGroups(currentUserId)
+    val competitionsFlow: Flow<List<CloudCompetition>> = cloudRepo.observeCompetitions(currentUserId)
+    val incomingDuelChannelsFlow: Flow<List<CloudDuelChannel>> = cloudRepo.observeIncomingDuelChannels(currentUserId)
+
+    val notificationsEnabledFlow: Flow<Boolean> = context.soloFitDataStore.data.map { it[notificationsEnabledKey] ?: true }
+    val autoHealthSyncFlow: Flow<Boolean> = context.soloFitDataStore.data.map { it[autoHealthSyncKey] ?: true }
+    val customUpdateUrlFlow: Flow<String> = context.soloFitDataStore.data.map {
+        it[customUpdateUrlKey] ?: DEFAULT_RELEASES_URL
+    }
+
+    suspend fun setNotificationsEnabled(enabled: Boolean) {
+        context.soloFitDataStore.edit { it[notificationsEnabledKey] = enabled }
+    }
+
+    suspend fun setAutoHealthSync(enabled: Boolean) {
+        context.soloFitDataStore.edit { it[autoHealthSyncKey] = enabled }
+    }
+
+    suspend fun setCustomUpdateUrl(url: String) {
+        val clean = url.trim().ifBlank { DEFAULT_RELEASES_URL }
+        context.soloFitDataStore.edit { it[customUpdateUrlKey] = clean }
+    }
 
     suspend fun ensureDailyInitialization(): LevelUpResult? {
         val today = QuestGenerator.todayDateKey()
@@ -86,6 +124,7 @@ class SoloFitRepository(
             dao.clearProfile()
             dao.clearAllQuests()
             dao.clearAllWorkouts()
+            dao.clearAllLifeGoals()
             dao.clearAllRivals()
         }
         context.soloFitDataStore.edit { editable ->
@@ -120,13 +159,17 @@ class SoloFitRepository(
                 todaySteps = maxOf(base.todaySteps, cp.todaySteps.toInt().coerceAtLeast(0)),
                 weeklySteps = maxOf(base.weeklySteps, cp.weeklySteps.toInt().coerceAtLeast(0)),
                 characterClass = cp.characterClass,
+                bodyType = cp.bodyType.ifBlank { base.bodyType },
+                headgearKey = cp.headgearKey.ifBlank { base.headgearKey },
                 auraKey = cp.auraKey,
                 hairStyle = cp.hairStyle,
                 hairColorKey = cp.hairColorKey,
                 skinToneKey = cp.skinToneKey,
                 weaponKey = cp.weaponKey,
                 unlockedGearCsv = cp.unlockedGearCsv,
-                hasChosenHero = cp.hasChosenHero
+                hasChosenHero = cp.hasChosenHero,
+                lastClassChangeAtMs = maxOf(base.lastClassChangeAtMs, cp.lastClassChangeAtMs.coerceAtLeast(0L)),
+                myFriendCode = cp.myFriendCode.ifBlank { base.myFriendCode }
             )
             dao.upsertProfile(merged)
 
@@ -149,7 +192,34 @@ class SoloFitRepository(
                             statGain = cw.statGain.toInt().coerceAtLeast(0),
                             dateKey = cw.dateKey,
                             weekKey = cw.weekKey,
+                            externalRecordId = cw.externalRecordId,
+                            sourceApp = cw.sourceApp,
+                            caloriesBurned = cw.caloriesBurned.toInt().coerceAtLeast(0),
+                            distanceMeters = cw.distanceMeters.toInt().coerceAtLeast(0),
+                            avgHeartRate = cw.avgHeartRate.toInt().coerceAtLeast(0),
                             createdAt = cw.createdAt?.toDate()?.time ?: System.currentTimeMillis()
+                        )
+                    )
+                }
+            }
+
+            if (dao.getAllLifeGoalsOnce().isEmpty() && bundle.lifeGoals.isNotEmpty()) {
+                bundle.lifeGoals.forEach { clg ->
+                    val parsedId = clg.id.removePrefix("lg_").toLongOrNull() ?: 0L
+                    dao.upsertLifeGoal(
+                        LifeGoalEntity(
+                            id = parsedId,
+                            title = clg.title,
+                            category = clg.category,
+                            goalType = clg.goalType,
+                            motivationNote = clg.motivationNote,
+                            streakDays = clg.streakDays.toInt().coerceAtLeast(0),
+                            bestStreakDays = clg.bestStreakDays.toInt().coerceAtLeast(0),
+                            totalCleanDays = clg.totalCleanDays.toInt().coerceAtLeast(0),
+                            cravingsResisted = clg.cravingsResisted.toInt().coerceAtLeast(0),
+                            lastCheckInDateKey = clg.lastCheckInDateKey,
+                            lastSlipDateKey = clg.lastSlipDateKey,
+                            createdAt = clg.createdAt?.toDate()?.time ?: System.currentTimeMillis()
                         )
                     )
                 }
@@ -171,10 +241,14 @@ class SoloFitRepository(
                             totalXp = cr.totalXp.toInt().coerceAtLeast(0),
                             streakDays = cr.streakDays.toInt().coerceAtLeast(0),
                             weeklyWorkouts = cr.weeklyWorkouts.toInt().coerceAtLeast(0),
+                            todaySteps = cr.todaySteps.toInt().coerceAtLeast(0),
+                            weeklySteps = cr.weeklySteps.toInt().coerceAtLeast(0),
                             questsCompleted = cr.questsCompleted.toInt().coerceAtLeast(0),
                             challengeGoalXp = cr.challengeGoalXp.toInt().coerceIn(100, 100_000),
                             isPinned = cr.pinned,
                             characterClass = cr.characterClass,
+                            bodyType = cr.bodyType.ifBlank { "GIRL" },
+                            headgearKey = cr.headgearKey.ifBlank { "NONE" },
                             auraKey = cr.auraKey,
                             hairStyle = cr.hairStyle,
                             hairColorKey = cr.hairColorKey,
@@ -189,6 +263,11 @@ class SoloFitRepository(
 
         var profile = dao.getProfileOnce() ?: HunterProfileEntity().also {
             dao.upsertProfile(it)
+        }
+
+        if (profile.myFriendCode.isBlank()) {
+            profile = profile.copy(myFriendCode = QuestGenerator.generateShortCode("SF", 7))
+            dao.upsertProfile(profile)
         }
 
         if (profile.lastWeekKey != weekKey) {
@@ -209,7 +288,7 @@ class SoloFitRepository(
         }
 
         val existingQuests = dao.getQuestsForDateOnce(today)
-        if (existingQuests.isEmpty()) {
+        if (existingQuests.none { !it.isCustom }) {
             val generated = QuestGenerator.generateDailyQuests(today, seedOffset = 0)
             dao.insertQuests(generated)
             dao.upsertProfile(profile.copy(lastQuestDate = today))
@@ -218,9 +297,30 @@ class SoloFitRepository(
             }
         }
 
+        // Carry over recurring custom daily tasks onto today if not yet present today
+        val todayTitles = dao.getQuestsForDateOnce(today).map { it.title.lowercase(Locale.US) }.toSet()
+        val recurringTemplates = dao.getRecurringCustomQuestsOnce()
+            .distinctBy { it.title.lowercase(Locale.US) }
+        recurringTemplates.forEachIndexed { idx, template ->
+            if (template.questDate != today && template.title.lowercase(Locale.US) !in todayTitles) {
+                val resetSubs = QuestGenerator.parseSubTasks(template.subTasksJson).map { it.copy(done = false) }
+                dao.insertQuest(
+                    template.copy(
+                        id = 0L,
+                        questDate = today,
+                        slotIndex = 100 + idx,
+                        currentValue = 0,
+                        isCompleted = false,
+                        subTasksJson = QuestGenerator.serializeSubTasks(resetSubs)
+                    )
+                )
+            }
+        }
+
         if (bundle?.profile == null) {
             syncProfileToCloud()
             dao.getAllWorkoutsOnce().forEach { cloudRepo.pushWorkout(currentUserId, it) }
+            dao.getAllLifeGoalsOnce().forEach { cloudRepo.pushLifeGoal(currentUserId, it) }
             dao.getAllRivalsOnce().forEach { cloudRepo.pushRival(currentUserId, it) }
         } else {
             syncProfileToCloud()
@@ -236,10 +336,10 @@ class SoloFitRepository(
         cloudRepo.syncProfileAndCard(currentUserId, profile, weekWorkouts.size)
     }
 
-    suspend fun syncHealthConnectSteps(): StepRewardSyncOutcome {
-        val syncResult = healthConnectManager.syncTodayAndWeeklySteps()
+    suspend fun syncHealthConnectAll(): StepRewardSyncOutcome {
+        val syncResult = healthConnectManager.syncTodayAndWeeklyHealth()
         if (!syncResult.hasPermission) {
-            return StepRewardSyncOutcome(syncResult, 0, 0, null)
+            return StepRewardSyncOutcome(syncResult, 0, 0, 0, emptyList(), null)
         }
 
         val today = QuestGenerator.todayDateKey()
@@ -252,8 +352,8 @@ class SoloFitRepository(
 
         val currentThousands = syncResult.todaySteps / 1000
         val newThousands = (currentThousands - alreadyAwardedThousands).coerceAtLeast(0)
-        val xpFromSteps = newThousands * 15
-        val coinsFromSteps = newThousands * 5
+        var totalXpGained = newThousands * 15
+        var totalCoinsGained = newThousands * 5
         val agiFromSteps = if (newThousands > 0 && currentThousands / 3 > alreadyAwardedThousands / 3) 1 else 0
 
         profile = profile.copy(
@@ -266,13 +366,59 @@ class SoloFitRepository(
         dao.upsertProfile(profile)
 
         var levelUp: LevelUpResult? = null
-        if (xpFromSteps > 0 || coinsFromSteps > 0) {
+        if (totalXpGained > 0 || totalCoinsGained > 0) {
             levelUp = grantRewards(
-                xpGain = xpFromSteps,
-                coinGain = coinsFromSteps,
+                xpGain = totalXpGained,
+                coinGain = totalCoinsGained,
                 statType = "AGI",
                 statGain = agiFromSteps
             )
+        }
+
+        // Auto-import external workouts from Samsung Health / Samsung Watch / Fitbit ONCE (deduped by externalRecordId)
+        val importedNames = mutableListOf<String>()
+        for (ext in syncResult.externalWorkouts) {
+            val existing = dao.getWorkoutByExternalId(ext.externalRecordId)
+            if (existing == null) {
+                val xpEarned = (45 + ext.durationMinutes * 3 + ext.caloriesBurned / 15).coerceIn(50, 300)
+                val coinsEarned = (20 + ext.durationMinutes / 2).coerceIn(20, 100)
+                val statGain = if (ext.durationMinutes >= 25) 2 else 1
+                val entity = WorkoutLogEntity(
+                    exerciseName = ext.title,
+                    category = ext.category,
+                    sets = 1,
+                    reps = ext.durationMinutes,
+                    weightLbs = 0,
+                    durationMinutes = ext.durationMinutes,
+                    notes = "Auto-synced from ${ext.sourceApp}",
+                    xpEarned = xpEarned,
+                    coinsEarned = coinsEarned,
+                    statType = ext.statType,
+                    statGain = statGain,
+                    dateKey = ext.dateKey,
+                    weekKey = ext.weekKey,
+                    externalRecordId = ext.externalRecordId,
+                    sourceApp = ext.sourceApp,
+                    caloriesBurned = ext.caloriesBurned,
+                    distanceMeters = ext.distanceMeters,
+                    avgHeartRate = ext.avgHeartRate,
+                    createdAt = ext.startTimeMs
+                )
+                val insertedId = dao.insertWorkout(entity)
+                cloudRepo.pushWorkout(currentUserId, entity.copy(id = insertedId))
+                importedNames.add("${ext.title} (${ext.sourceApp})")
+                totalXpGained += xpEarned
+                totalCoinsGained += coinsEarned
+                val wLvUp = grantRewards(
+                    xpGain = xpEarned,
+                    coinGain = coinsEarned,
+                    statType = ext.statType,
+                    statGain = statGain
+                )
+                if (wLvUp != null) {
+                    levelUp = wLvUp
+                }
+            }
         }
 
         // Auto-sync any active "steps" quest for today
@@ -291,17 +437,99 @@ class SoloFitRepository(
         syncProfileToCloud()
         return StepRewardSyncOutcome(
             syncResult = syncResult,
-            xpGained = xpFromSteps,
-            coinsGained = coinsFromSteps,
+            xpGained = totalXpGained,
+            coinsGained = totalCoinsGained,
+            importedWorkoutsCount = importedNames.size,
+            importedWorkoutNames = importedNames,
             levelUp = levelUp
         )
     }
 
     suspend fun rerollMorningQuests() {
         val today = QuestGenerator.todayDateKey()
-        dao.deleteQuestsForDate(today)
+        dao.deleteSystemQuestsForDate(today)
         val generated = QuestGenerator.generateDailyQuests(today, seedOffset = (1..999).random())
         dao.insertQuests(generated)
+    }
+
+    suspend fun createCustomQuest(
+        title: String,
+        description: String,
+        category: String,
+        targetValue: Int,
+        unit: String,
+        statType: String,
+        isRecurringDaily: Boolean,
+        subTasks: List<String>
+    ) {
+        val today = QuestGenerator.todayDateKey()
+        val existingCount = dao.getQuestsForDateOnce(today).size
+        val cleanSubs = subTasks.map { it.trim() }.filter { it.isNotEmpty() }.map { SubTaskItem(it, false) }
+        val quest = DailyQuestEntity(
+            questDate = today,
+            slotIndex = 100 + existingCount,
+            title = title.trim().take(50),
+            description = description.trim().ifBlank { "Custom daily goal" }.take(140),
+            category = category.ifBlank { "Personal Goal" },
+            targetValue = targetValue.coerceIn(1, 50_000),
+            currentValue = 0,
+            unit = unit.trim().ifBlank { "time" }.take(16),
+            xpReward = 75,
+            coinReward = 35,
+            statType = statType.ifBlank { "PER" },
+            statReward = 1,
+            isCompleted = false,
+            isCustom = true,
+            isRecurringDaily = isRecurringDaily,
+            subTasksJson = QuestGenerator.serializeSubTasks(cleanSubs)
+        )
+        dao.insertQuest(quest)
+    }
+
+    suspend fun updateCustomQuest(
+        quest: DailyQuestEntity,
+        title: String,
+        description: String,
+        targetValue: Int,
+        unit: String,
+        isRecurringDaily: Boolean,
+        subTasks: List<SubTaskItem>
+    ) {
+        val safeTarget = targetValue.coerceIn(1, 50_000)
+        val safeCurrent = quest.currentValue.coerceIn(0, safeTarget)
+        val updated = quest.copy(
+            title = title.trim().take(50),
+            description = description.trim().take(140),
+            targetValue = safeTarget,
+            currentValue = safeCurrent,
+            isCompleted = safeCurrent >= safeTarget,
+            unit = unit.trim().ifBlank { "time" }.take(16),
+            isRecurringDaily = isRecurringDaily,
+            subTasksJson = QuestGenerator.serializeSubTasks(subTasks)
+        )
+        dao.updateQuest(updated)
+    }
+
+    suspend fun deleteCustomQuest(quest: DailyQuestEntity) {
+        if (quest.isCompleted) {
+            undoQuestCompletion(quest)
+        }
+        dao.deleteQuestById(quest.id)
+    }
+
+    suspend fun toggleQuestSubTask(quest: DailyQuestEntity, index: Int) {
+        val items = QuestGenerator.parseSubTasks(quest.subTasksJson).toMutableList()
+        if (index !in items.indices) return
+        items[index] = items[index].copy(done = !items[index].done)
+        dao.updateQuest(quest.copy(subTasksJson = QuestGenerator.serializeSubTasks(items)))
+    }
+
+    suspend fun addQuestSubTask(quest: DailyQuestEntity, subTitle: String) {
+        val clean = subTitle.trim().take(60)
+        if (clean.isEmpty()) return
+        val items = QuestGenerator.parseSubTasks(quest.subTasksJson).toMutableList()
+        items.add(SubTaskItem(clean, false))
+        dao.updateQuest(quest.copy(subTasksJson = QuestGenerator.serializeSubTasks(items)))
     }
 
     suspend fun updateHunterName(newName: String) {
@@ -315,31 +543,80 @@ class SoloFitRepository(
 
     suspend fun updateCharacterAppearance(
         characterClass: String,
+        bodyType: String,
+        headgearKey: String,
         auraKey: String,
         hairStyle: String,
         hairColorKey: String,
         skinToneKey: String
-    ) {
+    ): Result<String> {
         val profile = dao.getProfileOnce() ?: HunterProfileEntity()
+        val now = System.currentTimeMillis()
+        val classChanged = characterClass != profile.characterClass
+        if (classChanged && !QuestGenerator.canChangeClass(profile.lastClassChangeAtMs, now)) {
+            return Result.failure(
+                IllegalStateException(
+                    "Class change is limited to once per month (${QuestGenerator.classChangeRemainingText(profile.lastClassChangeAtMs, now)})."
+                )
+            )
+        }
         dao.upsertProfile(
             profile.copy(
                 characterClass = characterClass,
+                bodyType = bodyType.ifBlank { "BOY" },
+                headgearKey = headgearKey.ifBlank { "NONE" },
                 auraKey = auraKey,
                 hairStyle = hairStyle,
                 hairColorKey = hairColorKey,
                 skinToneKey = skinToneKey,
-                hasChosenHero = true
+                hasChosenHero = true,
+                lastClassChangeAtMs = if (classChanged) now else profile.lastClassChangeAtMs
             )
         )
         HunterCharacterWidgetProvider.requestUpdate(context)
         syncProfileToCloud()
+        val msg = if (classChanged) {
+            val className = QuestGenerator.characterClasses.firstOrNull { it.key == characterClass }?.name ?: characterClass
+            "Class switched to $className! Next class change unlocks in 30 days."
+        } else {
+            "Hero look updated!"
+        }
+        return Result.success(msg)
     }
 
-    suspend fun selectStarterHero(classOption: com.example.data.quest.CharacterClassOption) {
+    suspend fun changeHunterClass(newClassKey: String): Result<String> {
+        val option = QuestGenerator.characterClasses.firstOrNull { it.key == newClassKey }
+            ?: return Result.failure(IllegalArgumentException("Unknown Hunter class."))
+        val profile = dao.getProfileOnce() ?: HunterProfileEntity()
+        if (profile.characterClass == option.key) {
+            return Result.success("You are already ${option.name}.")
+        }
+        val now = System.currentTimeMillis()
+        if (!QuestGenerator.canChangeClass(profile.lastClassChangeAtMs, now)) {
+            return Result.failure(
+                IllegalStateException(
+                    "You can only change classes once every 30 days (${QuestGenerator.classChangeRemainingText(profile.lastClassChangeAtMs, now)})."
+                )
+            )
+        }
+        dao.upsertProfile(
+            profile.copy(
+                characterClass = option.key,
+                hasChosenHero = true,
+                lastClassChangeAtMs = now
+            )
+        )
+        HunterCharacterWidgetProvider.requestUpdate(context)
+        syncProfileToCloud()
+        return Result.success("Switched class to ${option.name}! Next change unlocks in 30 days.")
+    }
+
+    suspend fun selectStarterHero(classOption: CharacterClassOption, bodyType: String = "BOY") {
         val profile = dao.getProfileOnce() ?: HunterProfileEntity()
         dao.upsertProfile(
             profile.copy(
                 characterClass = classOption.key,
+                bodyType = bodyType.ifBlank { profile.bodyType },
                 auraKey = classOption.defaultAura,
                 hairStyle = classOption.defaultHairStyle,
                 hairColorKey = classOption.defaultHairColor,
@@ -446,9 +723,9 @@ class SoloFitRepository(
         )
 
         val today = QuestGenerator.todayDateKey()
-        val allQuests = dao.getQuestsForDateOnce(today)
+        val systemQuests = dao.getQuestsForDateOnce(today).filter { !it.isCustom }
         val profile = dao.getProfileOnce() ?: HunterProfileEntity()
-        if (allQuests.size >= 3 && allQuests.all { it.isCompleted } && profile.lastBonusDate != today) {
+        if (systemQuests.size >= 3 && systemQuests.all { it.isCompleted } && profile.lastBonusDate != today) {
             dao.upsertProfile(
                 profile.copy(
                     streakDays = profile.streakDays + 1,
@@ -468,6 +745,38 @@ class SoloFitRepository(
         return levelUpResult
     }
 
+    suspend fun undoQuestCompletion(quest: DailyQuestEntity) {
+        val today = QuestGenerator.todayDateKey()
+        if (quest.isCompleted) {
+            dao.updateQuest(quest.copy(currentValue = 0, isCompleted = false))
+            deductRewards(
+                xpLoss = quest.xpReward,
+                coinLoss = quest.coinReward,
+                statType = quest.statType,
+                statLoss = quest.statReward
+            )
+            val profile = dao.getProfileOnce() ?: HunterProfileEntity()
+            if (!quest.isCustom && profile.lastBonusDate == today) {
+                dao.upsertProfile(
+                    profile.copy(
+                        streakDays = (profile.streakDays - 1).coerceAtLeast(0),
+                        lastBonusDate = ""
+                    )
+                )
+                deductRewards(
+                    xpLoss = 100,
+                    coinLoss = 50,
+                    statType = "PER",
+                    statLoss = 1
+                )
+            }
+        } else if (quest.currentValue > 0) {
+            val stepSize = if (quest.unit == "steps") 1000 else 1
+            val reverted = (quest.currentValue - stepSize).coerceAtLeast(0)
+            dao.updateQuest(quest.copy(currentValue = reverted, isCompleted = false))
+        }
+    }
+
     suspend fun logWorkout(
         exerciseName: String,
         category: String,
@@ -483,6 +792,7 @@ class SoloFitRepository(
         val coinsEarned = (20 + sets * 4 + durationMinutes / 3).coerceIn(20, 95)
         val statGain = if (durationMinutes >= 25 || sets >= 4) 2 else 1
         val weekKey = QuestGenerator.currentWeekKey()
+        val estCalories = (durationMinutes * if ("Cardio" in category) 9 else 6)
 
         val entity = WorkoutLogEntity(
             exerciseName = exerciseName.trim(),
@@ -497,7 +807,9 @@ class SoloFitRepository(
             statType = statType,
             statGain = statGain,
             dateKey = dateKey,
-            weekKey = weekKey
+            weekKey = weekKey,
+            sourceApp = "Manual Log",
+            caloriesBurned = estCalories
         )
         val newId = dao.insertWorkout(entity)
         cloudRepo.pushWorkout(currentUserId, entity.copy(id = newId))
@@ -514,6 +826,80 @@ class SoloFitRepository(
         dao.deleteWorkoutById(workoutId)
         cloudRepo.deleteWorkout(currentUserId, workoutId)
         syncProfileToCloud()
+    }
+
+    // Life Goals (Quit Drinking / Sobriety & Mental Strength)
+    suspend fun createLifeGoal(
+        title: String,
+        category: String,
+        goalType: String,
+        motivationNote: String,
+        startingCleanDays: Int = 0
+    ) {
+        val days = startingCleanDays.coerceIn(0, 3650)
+        val goal = LifeGoalEntity(
+            title = title.trim().take(60),
+            category = category.trim().ifBlank { "Sobriety" }.take(40),
+            goalType = goalType.trim().ifBlank { "ABSTINENCE" }.take(30),
+            motivationNote = motivationNote.trim().take(300),
+            streakDays = days,
+            bestStreakDays = days,
+            totalCleanDays = days
+        )
+        val id = dao.upsertLifeGoal(goal)
+        cloudRepo.pushLifeGoal(currentUserId, goal.copy(id = id))
+    }
+
+    suspend fun checkInLifeGoal(goal: LifeGoalEntity): LevelUpResult? {
+        val today = QuestGenerator.todayDateKey()
+        if (goal.lastCheckInDateKey == today) return null
+        val newStreak = goal.streakDays + 1
+        val updated = goal.copy(
+            streakDays = newStreak,
+            bestStreakDays = maxOf(goal.bestStreakDays, newStreak),
+            totalCleanDays = goal.totalCleanDays + 1,
+            lastCheckInDateKey = today
+        )
+        dao.upsertLifeGoal(updated)
+        cloudRepo.pushLifeGoal(currentUserId, updated)
+        return grantRewards(xpGain = 60, coinGain = 25, statType = "PER", statGain = 1)
+    }
+
+    suspend fun undoLifeGoalCheckIn(goal: LifeGoalEntity) {
+        val today = QuestGenerator.todayDateKey()
+        if (goal.lastCheckInDateKey != today) return
+        val newStreak = (goal.streakDays - 1).coerceAtLeast(0)
+        val updated = goal.copy(
+            streakDays = newStreak,
+            totalCleanDays = (goal.totalCleanDays - 1).coerceAtLeast(0),
+            lastCheckInDateKey = ""
+        )
+        dao.upsertLifeGoal(updated)
+        cloudRepo.pushLifeGoal(currentUserId, updated)
+        deductRewards(xpLoss = 60, coinLoss = 25, statType = "PER", statLoss = 1)
+    }
+
+    suspend fun resistUrge(goal: LifeGoalEntity): LevelUpResult? {
+        val updated = goal.copy(cravingsResisted = goal.cravingsResisted + 1)
+        dao.upsertLifeGoal(updated)
+        cloudRepo.pushLifeGoal(currentUserId, updated)
+        return grantRewards(xpGain = 35, coinGain = 15, statType = "PER", statGain = 1)
+    }
+
+    suspend fun resetLifeGoalStreak(goal: LifeGoalEntity) {
+        val today = QuestGenerator.todayDateKey()
+        val updated = goal.copy(
+            streakDays = 0,
+            lastSlipDateKey = today,
+            lastCheckInDateKey = ""
+        )
+        dao.upsertLifeGoal(updated)
+        cloudRepo.pushLifeGoal(currentUserId, updated)
+    }
+
+    suspend fun deleteLifeGoal(goalId: Long) {
+        dao.deleteLifeGoalById(goalId)
+        cloudRepo.deleteLifeGoal(currentUserId, goalId)
     }
 
     private suspend fun grantRewards(
@@ -564,41 +950,99 @@ class SoloFitRepository(
         }
     }
 
-    // AI Music Composition
-    suspend fun generateAndSaveAiTrack(moodPrompt: String, targetBpm: Int): AiTrackEntity {
-        val composed = aiComposer.composeTrack(moodPrompt, targetBpm)
-        val id = dao.insertAiTrack(composed)
-        return composed.copy(id = id)
-    }
+    private suspend fun deductRewards(
+        xpLoss: Int,
+        coinLoss: Int,
+        statType: String,
+        statLoss: Int
+    ) {
+        val profile = dao.getProfileOnce() ?: return
+        var level = profile.level
+        var currentXp = profile.currentXp - xpLoss
+        var statPointsRefund = 0
+        var bonusCoinsRefund = 0
 
-    suspend fun deleteAiTrack(trackId: Long) {
-        dao.deleteAiTrackById(trackId)
-    }
-
-    // Rivals & Wife Competition (encodes custom anime character!)
-    suspend fun generateMyHunterSyncCode(): String {
-        val profile = dao.getProfileOnce() ?: HunterProfileEntity()
-        val weekWorkouts = dao.getWorkoutsForWeekOnce(QuestGenerator.currentWeekKey())
-        val todayQuests = dao.getQuestsForDateOnce(QuestGenerator.todayDateKey())
-        val json = JSONObject().apply {
-            put("n", profile.hunterName)
-            put("l", profile.level)
-            put("r", QuestGenerator.rankForLevel(profile.level))
-            put("w", profile.weeklyXp)
-            put("t", profile.totalXp)
-            put("s", profile.streakDays)
-            put("wk", weekWorkouts.size)
-            put("q", todayQuests.count { it.isCompleted })
-            put("cc", profile.characterClass)
-            put("ak", profile.auraKey)
-            put("hs", profile.hairStyle)
-            put("hc", profile.hairColorKey)
-            put("st", profile.skinToneKey)
-            put("wp", profile.weaponKey)
-            put("u", currentUserId)
+        while (currentXp < 0 && level > 1) {
+            level -= 1
+            currentXp += QuestGenerator.xpRequiredForLevel(level)
+            statPointsRefund += 3
+            bonusCoinsRefund += 25
         }
-        val encoded = Base64.encodeToString(json.toString().toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-        return "SOLOFIT1:$encoded"
+
+        val updated = profile.copy(
+            level = level.coerceAtLeast(1),
+            currentXp = currentXp.coerceAtLeast(0),
+            totalXp = (profile.totalXp - xpLoss).coerceAtLeast(0),
+            weeklyXp = (profile.weeklyXp - xpLoss).coerceAtLeast(0),
+            coins = (profile.coins - coinLoss - bonusCoinsRefund).coerceAtLeast(0),
+            availableStatPoints = (profile.availableStatPoints - statPointsRefund).coerceAtLeast(0),
+            strength = (profile.strength - if (statType == "STR") statLoss else 0).coerceAtLeast(1),
+            agility = (profile.agility - if (statType == "AGI") statLoss else 0).coerceAtLeast(1),
+            vitality = (profile.vitality - if (statType == "VIT") statLoss else 0).coerceAtLeast(1),
+            endurance = (profile.endurance - if (statType == "END") statLoss else 0).coerceAtLeast(1),
+            perception = (profile.perception - if (statType == "PER") statLoss else 0).coerceAtLeast(1)
+        )
+        dao.upsertProfile(updated)
+        HunterCharacterWidgetProvider.requestUpdate(context)
+        syncProfileToCloud()
+    }
+
+    // Duel & Group Chat + Emotes
+    fun canonicalDuelChannelId(otherUid: String): String =
+        cloudRepo.canonicalDuelChannelId(currentUserId, otherUid)
+
+    fun observeDuelMessages(otherUid: String): Flow<List<CloudSocialMessage>> {
+        if (otherUid.isBlank()) return kotlinx.coroutines.flow.flowOf(emptyList())
+        return cloudRepo.observeDuelMessages(canonicalDuelChannelId(otherUid), currentUserId)
+    }
+
+    suspend fun sendDuelMessage(
+        recipientUid: String,
+        text: String,
+        messageType: String,
+        emoteKey: String = ""
+    ): Result<Unit> {
+        val profile = dao.getProfileOnce() ?: HunterProfileEntity()
+        return cloudRepo.sendDuelMessageOrEmote(
+            senderUid = currentUserId,
+            senderName = profile.hunterName,
+            recipientUid = recipientUid,
+            text = text,
+            messageType = messageType,
+            emoteKey = emoteKey
+        )
+    }
+
+    fun observeGroupMessages(groupId: String): Flow<List<CloudSocialMessage>> =
+        cloudRepo.observeGroupMessages(groupId, currentUserId)
+
+    suspend fun sendGroupMessage(
+        group: CloudHunterGroup,
+        text: String,
+        messageType: String,
+        emoteKey: String = ""
+    ): Result<Unit> {
+        val profile = dao.getProfileOnce() ?: HunterProfileEntity()
+        return cloudRepo.sendGroupMessage(
+            group = group,
+            senderUid = currentUserId,
+            senderName = profile.hunterName,
+            text = text,
+            messageType = messageType,
+            emoteKey = emoteKey
+        )
+    }
+
+    // Friends, Mutual Invites, Groups & Competitions
+    suspend fun generateMyHunterSyncCode(): String {
+        var profile = dao.getProfileOnce() ?: HunterProfileEntity()
+        if (profile.myFriendCode.isBlank()) {
+            val generated = QuestGenerator.generateShortCode("SF", 7)
+            profile = profile.copy(myFriendCode = generated)
+            dao.upsertProfile(profile)
+            syncProfileToCloud()
+        }
+        return profile.myFriendCode
     }
 
     fun decodeHunterSyncCode(rawCode: String): DecodedHunterProfile? {
@@ -608,7 +1052,7 @@ class SoloFitRepository(
             val jsonStr = String(Base64.decode(payload, Base64.DEFAULT), Charsets.UTF_8)
             val json = JSONObject(jsonStr)
             DecodedHunterProfile(
-                name = json.optString("n", "Partner Hunter").take(24),
+                name = json.optString("n", "Friend Hunter").take(24),
                 level = json.optInt("l", 1).coerceAtLeast(1),
                 rank = json.optString("r", "E"),
                 weeklyXp = json.optInt("w", 0).coerceAtLeast(0),
@@ -630,53 +1074,208 @@ class SoloFitRepository(
     }
 
     suspend fun addOrUpdateRivalFromCode(rawCode: String, relationshipTag: String, pinAsMainRival: Boolean): Result<String> {
-        val decoded = decodeHunterSyncCode(rawCode)
-            ?: return Result.failure(IllegalArgumentException("Invalid Hunter Sync Code. Ask your friend or wife to tap 'Copy My Code'."))
+        val cleaned = rawCode.trim()
+        if (cleaned.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Enter your friend's code first."))
+        }
 
-        val liveCard = if (decoded.uid.isNotBlank()) {
-            cloudRepo.fetchLiveHunterCard(decoded.uid).getOrNull()
+        val normalizedShortCode = cleaned.uppercase(Locale.US)
+        val isShortCode = !cleaned.startsWith("SOLOFIT1:") && normalizedShortCode.matches(Regex("^[A-Z0-9_\\-]+$"))
+
+        var decoded: DecodedHunterProfile? = null
+        var targetUid = ""
+
+        if (isShortCode) {
+            val uidResult = cloudRepo.lookupUidByFriendCode(normalizedShortCode)
+            if (uidResult.isFailure) {
+                return Result.failure(IllegalStateException("Could not verify friend code right now. Check connection and try again."))
+            }
+            targetUid = uidResult.getOrNull().orEmpty()
+            if (targetUid.isBlank()) {
+                return Result.failure(IllegalArgumentException("Friend code \"$normalizedShortCode\" not found. Ask your friend to copy their code from Settings."))
+            }
+        } else {
+            decoded = decodeHunterSyncCode(cleaned)
+                ?: return Result.failure(IllegalArgumentException("Invalid Friend Code. Ask your friend to tap 'Copy My Code' in Settings."))
+            targetUid = decoded.uid
+        }
+
+        if (targetUid == currentUserId) {
+            return Result.failure(IllegalArgumentException("That is your own Friend Code!"))
+        }
+
+        val liveCard = if (targetUid.isNotBlank()) {
+            cloudRepo.fetchLiveHunterCard(targetUid).getOrNull()
         } else {
             null
         }
 
-        val effectiveName = liveCard?.hunterName?.ifBlank { decoded.name } ?: decoded.name
-        val effectiveLevel = liveCard?.level?.toInt()?.coerceAtLeast(1) ?: decoded.level
-        val effectiveRank = liveCard?.rank?.ifBlank { QuestGenerator.rankForLevel(effectiveLevel) } ?: decoded.rank
-        val effectiveWeeklyXp = liveCard?.weeklyXp?.toInt()?.coerceAtLeast(0) ?: decoded.weeklyXp
-        val effectiveTotalXp = liveCard?.totalXp?.toInt()?.coerceAtLeast(0) ?: decoded.totalXp
-        val effectiveStreak = liveCard?.streakDays?.toInt()?.coerceAtLeast(0) ?: decoded.streakDays
-        val effectiveWorkouts = liveCard?.weeklyWorkouts?.toInt()?.coerceAtLeast(0) ?: decoded.weeklyWorkouts
+        if (isShortCode && liveCard == null) {
+            return Result.failure(IllegalArgumentException("Friend profile is not synced yet. Ask your friend to open SoloFit once."))
+        }
+
+        val effectiveName = liveCard?.hunterName?.ifBlank { decoded?.name ?: "Friend" } ?: (decoded?.name ?: "Friend")
+        val effectiveLevel = liveCard?.level?.toInt()?.coerceAtLeast(1) ?: (decoded?.level ?: 1)
+        val effectiveRank = liveCard?.rank?.ifBlank { QuestGenerator.rankForLevel(effectiveLevel) }
+            ?: (decoded?.rank ?: QuestGenerator.rankForLevel(effectiveLevel))
+        val effectiveWeeklyXp = liveCard?.weeklyXp?.toInt()?.coerceAtLeast(0) ?: (decoded?.weeklyXp ?: 0)
+        val effectiveTotalXp = liveCard?.totalXp?.toInt()?.coerceAtLeast(0) ?: (decoded?.totalXp ?: 0)
+        val effectiveStreak = liveCard?.streakDays?.toInt()?.coerceAtLeast(0) ?: (decoded?.streakDays ?: 0)
+        val effectiveWorkouts = liveCard?.weeklyWorkouts?.toInt()?.coerceAtLeast(0) ?: (decoded?.weeklyWorkouts ?: 0)
+        val effectiveTodaySteps = liveCard?.todaySteps?.toInt()?.coerceAtLeast(0) ?: 0
+        val effectiveWeeklySteps = liveCard?.weeklySteps?.toInt()?.coerceAtLeast(0) ?: effectiveTodaySteps
+
+        val existingRival = if (targetUid.isNotBlank()) {
+            dao.getAllRivalsOnce().firstOrNull { it.rivalUid == targetUid }
+        } else {
+            null
+        }
 
         val rival = RivalEntity(
+            id = existingRival?.id ?: 0L,
             name = effectiveName,
-            relationshipTag = relationshipTag.ifBlank { "Rival" },
-            hunterCode = rawCode.trim(),
-            rivalUid = decoded.uid,
+            relationshipTag = relationshipTag.ifBlank { "Friend" },
+            hunterCode = if (isShortCode) normalizedShortCode else cleaned,
+            rivalUid = targetUid,
             level = effectiveLevel,
             rank = effectiveRank,
             weeklyXp = effectiveWeeklyXp,
             totalXp = effectiveTotalXp,
             streakDays = effectiveStreak,
             weeklyWorkouts = effectiveWorkouts,
-            questsCompleted = decoded.questsCompleted,
+            todaySteps = effectiveTodaySteps,
+            weeklySteps = effectiveWeeklySteps,
+            questsCompleted = decoded?.questsCompleted ?: (existingRival?.questsCompleted ?: 0),
             challengeGoalXp = ((effectiveWeeklyXp / 500) + 2) * 500,
-            isPinned = pinAsMainRival,
-            characterClass = liveCard?.characterClass?.ifBlank { decoded.characterClass } ?: decoded.characterClass,
-            auraKey = liveCard?.auraKey?.ifBlank { decoded.auraKey } ?: decoded.auraKey,
-            hairStyle = liveCard?.hairStyle?.ifBlank { decoded.hairStyle } ?: decoded.hairStyle,
-            hairColorKey = liveCard?.hairColorKey?.ifBlank { decoded.hairColorKey } ?: decoded.hairColorKey,
-            skinToneKey = liveCard?.skinToneKey?.ifBlank { decoded.skinToneKey } ?: decoded.skinToneKey,
-            weaponKey = liveCard?.weaponKey?.ifBlank { decoded.weaponKey } ?: decoded.weaponKey
+            isPinned = pinAsMainRival || (existingRival?.isPinned == true),
+            characterClass = liveCard?.characterClass?.ifBlank { decoded?.characterClass ?: "VALKYRIE" }
+                ?: (decoded?.characterClass ?: "VALKYRIE"),
+            bodyType = liveCard?.bodyType?.ifBlank { "GIRL" } ?: "GIRL",
+            headgearKey = liveCard?.headgearKey?.ifBlank { "NONE" } ?: "NONE",
+            auraKey = liveCard?.auraKey?.ifBlank { decoded?.auraKey ?: "VIOLET" } ?: (decoded?.auraKey ?: "VIOLET"),
+            hairStyle = liveCard?.hairStyle?.ifBlank { decoded?.hairStyle ?: "TWINTAILS" }
+                ?: (decoded?.hairStyle ?: "TWINTAILS"),
+            hairColorKey = liveCard?.hairColorKey?.ifBlank { decoded?.hairColorKey ?: "SILVER" }
+                ?: (decoded?.hairColorKey ?: "SILVER"),
+            skinToneKey = liveCard?.skinToneKey?.ifBlank { decoded?.skinToneKey ?: "FAIR" }
+                ?: (decoded?.skinToneKey ?: "FAIR"),
+            weaponKey = liveCard?.weaponKey?.ifBlank { decoded?.weaponKey ?: "DAGGERS" }
+                ?: (decoded?.weaponKey ?: "DAGGERS")
         )
 
-        val rivalId = dao.upsertRival(rival)
-        val savedRival = rival.copy(id = rivalId)
+        val insertedId = dao.upsertRival(rival)
+        val finalId = if (rival.id > 0L) rival.id else insertedId
+        val savedRival = rival.copy(id = finalId)
         if (pinAsMainRival) {
-            dao.setPinnedRival(rivalId)
+            dao.setPinnedRival(finalId)
         }
         cloudRepo.pushRival(currentUserId, savedRival)
-        val liveSuffix = if (liveCard != null) " • Live Cloud Connected!" else ""
-        return Result.success("Synced $effectiveName (Lv.$effectiveLevel Rank $effectiveRank)$liveSuffix")
+
+        var mutualNotice = ""
+        if (targetUid.isNotBlank()) {
+            val myProfile = dao.getProfileOnce() ?: HunterProfileEntity()
+            val reqResult = cloudRepo.sendFriendRequest(currentUserId, targetUid, myProfile)
+            if (reqResult.isSuccess) {
+                mutualNotice = " & sent friend invite to their account!"
+            }
+        }
+        return Result.success("Added $effectiveName (Lv.$effectiveLevel Rank $effectiveRank)$mutualNotice")
+    }
+
+    suspend fun acceptFriendRequest(request: CloudFriendRequest): Result<String> {
+        val respondResult = cloudRepo.respondToFriendRequest(request.id, accept = true)
+        if (respondResult.isFailure) {
+            return Result.failure(respondResult.exceptionOrNull() ?: IllegalStateException("Failed to accept request."))
+        }
+
+        val card = cloudRepo.fetchLiveHunterCard(request.senderUid).getOrNull()
+        val effectiveName = card?.hunterName?.ifBlank { request.senderName } ?: request.senderName
+        val effectiveLevel = card?.level?.toInt()?.coerceAtLeast(1) ?: request.senderLevel.toInt().coerceAtLeast(1)
+        val effectiveRank = card?.rank?.ifBlank { request.senderRank } ?: request.senderRank
+        val existingRival = dao.getAllRivalsOnce().firstOrNull { it.rivalUid == request.senderUid }
+
+        val rival = RivalEntity(
+            id = existingRival?.id ?: 0L,
+            name = effectiveName,
+            relationshipTag = "Friend",
+            hunterCode = card?.friendCode?.ifBlank { request.senderFriendCode } ?: request.senderFriendCode,
+            rivalUid = request.senderUid,
+            level = effectiveLevel,
+            rank = effectiveRank,
+            weeklyXp = card?.weeklyXp?.toInt()?.coerceAtLeast(0) ?: 0,
+            totalXp = card?.totalXp?.toInt()?.coerceAtLeast(0) ?: 0,
+            streakDays = card?.streakDays?.toInt()?.coerceAtLeast(0) ?: 0,
+            weeklyWorkouts = card?.weeklyWorkouts?.toInt()?.coerceAtLeast(0) ?: 0,
+            todaySteps = card?.todaySteps?.toInt()?.coerceAtLeast(0) ?: 0,
+            weeklySteps = card?.weeklySteps?.toInt()?.coerceAtLeast(0) ?: 0,
+            challengeGoalXp = (((card?.weeklyXp?.toInt() ?: 0) / 500) + 2) * 500,
+            isPinned = existingRival?.isPinned ?: (dao.getAllRivalsOnce().isEmpty()),
+            characterClass = card?.characterClass?.ifBlank { request.senderCharacterClass } ?: request.senderCharacterClass,
+            bodyType = card?.bodyType?.ifBlank { "BOY" } ?: "BOY",
+            headgearKey = card?.headgearKey?.ifBlank { "NONE" } ?: "NONE",
+            auraKey = card?.auraKey?.ifBlank { request.senderAuraKey } ?: request.senderAuraKey,
+            hairStyle = card?.hairStyle ?: "SPIKED",
+            hairColorKey = card?.hairColorKey ?: "MIDNIGHT",
+            skinToneKey = card?.skinToneKey ?: "FAIR",
+            weaponKey = card?.weaponKey ?: "FISTS"
+        )
+        val insertedId = dao.upsertRival(rival)
+        val finalId = if (rival.id > 0L) rival.id else insertedId
+        cloudRepo.pushRival(currentUserId, rival.copy(id = finalId))
+        return Result.success("Connected with $effectiveName! Both accounts are now linked.")
+    }
+
+    suspend fun declineFriendRequest(request: CloudFriendRequest): Result<Unit> {
+        return cloudRepo.respondToFriendRequest(request.id, accept = false)
+    }
+
+    suspend fun createGroup(
+        name: String,
+        description: String,
+        invitedFriendUids: List<String>
+    ): Result<CloudHunterGroup> {
+        return cloudRepo.createGroup(currentUserId, name, description, invitedFriendUids)
+    }
+
+    suspend fun joinGroupByCode(code: String): Result<String> {
+        return cloudRepo.joinGroupByInviteCode(currentUserId, code)
+    }
+
+    suspend fun leaveGroup(group: CloudHunterGroup): Result<String> {
+        return cloudRepo.leaveGroup(currentUserId, group)
+    }
+
+    suspend fun createCompetition(
+        title: String,
+        metric: CompetitionMetric,
+        timeframe: CompetitionTimeframe,
+        targetValue: Long,
+        groupId: String,
+        groupName: String,
+        invitedMemberUids: List<String>
+    ): Result<CloudCompetition> {
+        return cloudRepo.createCompetition(
+            creatorUid = currentUserId,
+            title = title,
+            metric = metric,
+            timeframe = timeframe,
+            targetValue = targetValue,
+            groupId = groupId,
+            groupName = groupName,
+            invitedMemberUids = invitedMemberUids
+        )
+    }
+
+    suspend fun joinCompetitionByCode(code: String): Result<String> {
+        return cloudRepo.joinCompetitionByInviteCode(currentUserId, code)
+    }
+
+    suspend fun completeOrLeaveCompetition(comp: CloudCompetition): Result<String> {
+        return cloudRepo.completeOrLeaveCompetition(currentUserId, comp)
+    }
+
+    suspend fun fetchCardsForUids(uids: List<String>): Map<String, PublicHunterCard> {
+        return cloudRepo.fetchCardsForUids(uids)
     }
 
     suspend fun addManualRival(
@@ -696,7 +1295,7 @@ class SoloFitRepository(
         val safeLevel = level.coerceAtLeast(1)
         val rival = RivalEntity(
             name = name.trim().take(24),
-            relationshipTag = relationshipTag.trim().ifBlank { "Partner" },
+            relationshipTag = relationshipTag.trim().ifBlank { "Friend" },
             level = safeLevel,
             rank = QuestGenerator.rankForLevel(safeLevel),
             weeklyXp = weeklyXp.coerceAtLeast(0),
@@ -745,7 +1344,11 @@ class SoloFitRepository(
                 totalXp = card.totalXp.toInt().coerceAtLeast(0),
                 streakDays = card.streakDays.toInt().coerceAtLeast(0),
                 weeklyWorkouts = card.weeklyWorkouts.toInt().coerceAtLeast(0),
+                todaySteps = card.todaySteps.toInt().coerceAtLeast(0),
+                weeklySteps = card.weeklySteps.toInt().coerceAtLeast(0),
                 characterClass = card.characterClass.ifBlank { rival.characterClass },
+                bodyType = card.bodyType.ifBlank { rival.bodyType },
+                headgearKey = card.headgearKey.ifBlank { rival.headgearKey },
                 auraKey = card.auraKey.ifBlank { rival.auraKey },
                 hairStyle = card.hairStyle.ifBlank { rival.hairStyle },
                 hairColorKey = card.hairColorKey.ifBlank { rival.hairColorKey },
@@ -768,5 +1371,9 @@ class SoloFitRepository(
     suspend fun deleteRival(rivalId: Long) {
         dao.deleteRivalById(rivalId)
         cloudRepo.deleteRival(currentUserId, rivalId)
+    }
+
+    companion object {
+        const val DEFAULT_RELEASES_URL = "https://aistudio.google.com"
     }
 }

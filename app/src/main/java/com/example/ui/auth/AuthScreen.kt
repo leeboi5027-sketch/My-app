@@ -283,7 +283,7 @@ fun AuthScreen(
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Sign in with Google to cloud-sync your evolving anime Hunter, workouts, Fitbit/Samsung Health step streaks, and live 1v1 duels with your wife & friends.",
+                        text = "Sign in with Google to cloud-sync your evolving anime Hunter, workouts, Fitbit/Samsung Health step streaks, and live competitions with friends & groups.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

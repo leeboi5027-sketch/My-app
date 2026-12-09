@@ -33,13 +33,17 @@ data class HunterProfileEntity(
     val lastStepDateKey: String = "",
     // Customizable Anime Hunter Character
     val characterClass: String = "MONARCH",
+    val bodyType: String = "BOY",
+    val headgearKey: String = "NONE",
     val auraKey: String = "CYAN",
     val hairStyle: String = "SPIKED",
     val hairColorKey: String = "MIDNIGHT",
     val skinToneKey: String = "FAIR",
     val weaponKey: String = "FISTS",
     val unlockedGearCsv: String = "FISTS,DAGGERS",
-    val hasChosenHero: Boolean = false
+    val hasChosenHero: Boolean = false,
+    val lastClassChangeAtMs: Long = 0L,
+    val myFriendCode: String = ""
 )
 
 @Entity(tableName = "daily_quests")
@@ -57,7 +61,10 @@ data class DailyQuestEntity(
     val coinReward: Int,
     val statType: String,
     val statReward: Int = 1,
-    val isCompleted: Boolean = false
+    val isCompleted: Boolean = false,
+    val isCustom: Boolean = false,
+    val isRecurringDaily: Boolean = false,
+    val subTasksJson: String = "[]"
 )
 
 @Entity(tableName = "workout_logs")
@@ -76,6 +83,27 @@ data class WorkoutLogEntity(
     val statGain: Int,
     val dateKey: String,
     val weekKey: String,
+    val externalRecordId: String = "",
+    val sourceApp: String = "",
+    val caloriesBurned: Int = 0,
+    val distanceMeters: Int = 0,
+    val avgHeartRate: Int = 0,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "life_goals")
+data class LifeGoalEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val title: String,
+    val category: String = "Sobriety",
+    val goalType: String = "ABSTINENCE",
+    val motivationNote: String = "",
+    val streakDays: Int = 0,
+    val bestStreakDays: Int = 0,
+    val totalCleanDays: Int = 0,
+    val cravingsResisted: Int = 0,
+    val lastCheckInDateKey: String = "",
+    val lastSlipDateKey: String = "",
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -110,10 +138,14 @@ data class RivalEntity(
     val totalXp: Int = 0,
     val streakDays: Int = 0,
     val weeklyWorkouts: Int = 0,
+    val todaySteps: Int = 0,
+    val weeklySteps: Int = 0,
     val questsCompleted: Int = 0,
     val challengeGoalXp: Int = 1000,
     val isPinned: Boolean = false,
     val characterClass: String = "VALKYRIE",
+    val bodyType: String = "GIRL",
+    val headgearKey: String = "NONE",
     val auraKey: String = "VIOLET",
     val hairStyle: String = "TWINTAILS",
     val hairColorKey: String = "SILVER",
